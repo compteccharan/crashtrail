@@ -1,0 +1,3 @@
+Hey, one more tiny thing on apps/demo-target. Slop noticed package.json says engines.node ">=20.19" but the root entry in package-lock.json still says ">=22.12", so the lockfile never got refreshed after engines changed. Can you regenerate the lockfile (npm install --package-lock-only should do it) so they match, without changing any dependencies or code?
+
+Then run npm test and npm run typecheck, and don't commit or push. Thanks!
