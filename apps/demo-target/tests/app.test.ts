@@ -7,6 +7,29 @@ beforeAll(async () => {
 });
 afterAll(() => app.close());
 
+describe("GET /", () => {
+  it("returns an HTML page listing the endpoints and linking to the dashboard", async () => {
+    const response = await fetch(`${app.url}/`);
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-type")).toContain("text/html");
+    const html = await response.text();
+    for (const text of [
+      "GET /health",
+      "POST /orders/split-total",
+      "POST /checkout/apply-coupon",
+      "POST /invoices/format-customer",
+      'href="https://crashtrail.vercel.app"',
+    ]) {
+      expect(html).toContain(text);
+    }
+  });
+
+  it("leaves unknown paths as 404", async () => {
+    const response = await fetch(`${app.url}/nope`);
+    expect(response.status).toBe(404);
+  });
+});
+
 describe("GET /health", () => {
   it("returns ok", async () => {
     const response = await fetch(`${app.url}/health`);
