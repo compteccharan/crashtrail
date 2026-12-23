@@ -20,6 +20,23 @@ export interface GitBlame {
 
 const LIST_FILES_MAX_BUFFER = 256 * 1024 * 1024;
 
+const C_ESCAPES: Record<string, string> = { a: "\x07", b: "\b", t: "\t", n: "\n", v: "\v", f: "\f", r: "\r" };
+
+/** Decodes a path that git C-quoted. Git always quotes a path containing `"`, so a leading quote is never literal. */
+function unquoteGitPath(path: string): string {
+  if (!path.startsWith('"') || !path.endsWith('"')) {
+    return path;
+  }
+  // Octal escapes are single bytes of a UTF-8 sequence, so decode only once all bytes are joined.
+  const bytes = [...path.slice(1, -1).matchAll(/\\([0-7]{3})|\\(.)|[^\\]+/g)].map(([text, octal, escaped]) => {
+    if (octal !== undefined) {
+      return Buffer.from([parseInt(octal, 8)]);
+    }
+    return Buffer.from(escaped === undefined ? text : (C_ESCAPES[escaped] ?? escaped));
+  });
+  return Buffer.concat(bytes).toString("utf8");
+}
+
 export class LocalGitBlame implements GitBlame {
   constructor(private readonly repoPath: string) {}
 
@@ -74,7 +91,7 @@ export class LocalGitBlame implements GitBlame {
     let originalPath = filePath;
     for (const entry of lines) {
       if (entry.startsWith("filename ")) {
-        originalPath = entry.slice("filename ".length);
+        originalPath = unquoteGitPath(entry.slice("filename ".length));
       }
       if (entry.startsWith("\t")) {
         break;

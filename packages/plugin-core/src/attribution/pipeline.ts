@@ -95,25 +95,23 @@ async function resolveSession(
     transcript,
   });
 
-  const mentioned = sessions.filter((session) => filePaths.some((filePath) => session.prompt?.includes(filePath)));
-  const obvious = all.length === 1 ? sessions[0] : mentioned.length === 1 ? mentioned[0] : undefined;
-  if (obvious) {
-    return resolved(obvious, await loadTranscript(checkpoint, obvious.sessionId, deps));
+  const loaded: ResolvedSession[] = [];
+  for (const session of sessions) {
+    loaded.push(resolved(session, await loadTranscript(checkpoint, session.sessionId, deps)));
+  }
+  const [only] = loaded;
+  if (only && all.length === 1) {
+    return only;
   }
 
-  const editors: ResolvedSession[] = [];
-  for (const session of sessions) {
-    const transcript = await loadTranscript(checkpoint, session.sessionId, deps);
-    if (transcriptEditsFile(transcript, filePaths)) {
-      editors.push(resolved(session, transcript));
-    }
-  }
-  const [editor] = editors;
-  if (editor && editors.length === 1) {
-    return editor;
-  }
-  const candidates = editors.length > 0 ? editors : sessions;
-  return { candidateSessionIds: candidates.map((session) => session.sessionId), culpritPrompt: "" };
+  // A prompt can mention a file it only wants read, so edits decide first and mentions only break ties.
+  const editors = loaded.filter(({ transcript }) => transcriptEditsFile(transcript, filePaths));
+  const candidates = editors.length > 0 ? editors : loaded;
+  const mentioned = candidates.filter(({ session }) =>
+    filePaths.some((filePath) => session.prompt?.includes(filePath)),
+  );
+  const [culprit] = editors.length === 1 ? editors : mentioned.length === 1 ? mentioned : [];
+  return culprit ?? { candidateSessionIds: candidates.map(({ sessionId }) => sessionId), culpritPrompt: "" };
 }
 
 async function loadTranscript(

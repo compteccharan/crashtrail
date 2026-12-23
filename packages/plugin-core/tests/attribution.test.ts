@@ -1,8 +1,12 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { LocalGitBlame } from "../src/attribution/blame.js";
 import { attributeCrash, extractCulpritPrompt } from "../src/attribution/pipeline.js";
 import { parseSentryWebhook } from "../src/sentry/frames.js";
 import { createGitRepoWithBug, createGitRepoWithMovedBug, fakeBlame } from "./helpers.js";
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
 
 describe("Sentry stack frame to Entire culprit session attribution", () => {
   it("maps an in-app frame through git blame, checkpoint, and the culprit prompt", async () => {
@@ -204,6 +208,29 @@ describe("Sentry stack frame to Entire culprit session attribution", () => {
     expect(blamed.line).toBe(repo.originalLine);
   });
 
+  it.each([
+    ["non-ASCII characters", "src/café-日本語-🚀.ts"],
+    ["double quotes", 'src/say "hi".ts'],
+    ["tabs", "src/a\tb.ts"],
+    ["newlines", "src/a\nb.ts"],
+    ["backslashes that look like escapes", "src/a\\tb\\303.ts"],
+    ["non-ASCII characters and quotes together", 'src/"é"\t.ts'],
+    ["spaces", "src/two words.ts"],
+  ])("returns the real path when the filename has %s", async (_label, filePath) => {
+    const repo = createGitRepoWithBug(filePath);
+    const git = new LocalGitBlame(repo.repoPath);
+    // Set through the environment, which would otherwise override the repository's own config.
+    vi.stubEnv("GIT_CONFIG_COUNT", "1");
+    vi.stubEnv("GIT_CONFIG_KEY_0", "core.quotePath");
+    for (const quotePath of ["true", "false"]) {
+      vi.stubEnv("GIT_CONFIG_VALUE_0", quotePath);
+      const blamed = await git.blame(filePath, repo.line, "HEAD");
+      expect(blamed.filePath).toBe(filePath);
+      expect(blamed.commitSha).toBe(repo.commitSha);
+    }
+    expect(await git.listFiles("HEAD")).toContain(filePath);
+  });
+
   it("attributes the prompt that edited the file, not an earlier prompt that only read it", () => {
     const prompt = extractCulpritPrompt("checkpoint fallback", {
       sessionId: "s1",
@@ -351,6 +378,39 @@ describe("choosing between several sessions in a checkpoint", () => {
       { id: "editor", prompt: `fix ${FILE}`, calls: [edit(FILE)] },
     ]);
     expect(attribution.sessionId).toBe("editor");
+  });
+
+  it("prefers the session that edited the file over one whose prompt only mentions it", async () => {
+    const attribution = await attribute([
+      { id: "reader", prompt: `read ${FILE}`, calls: [{ name: "Read", input: { path: FILE } }] },
+      { id: "editor", prompt: "fix the average", calls: [edit(FILE)] },
+    ]);
+    expect(attribution.sessionId).toBe("editor");
+    expect(attribution.culpritPrompt).toBe("prompt of editor");
+  });
+
+  it("falls back to the only prompt that mentions the file when no session edited it", async () => {
+    const attribution = await attribute([{ id: "first" }, { id: "mentioned", prompt: `fix ${FILE}` }]);
+    expect(attribution.sessionId).toBe("mentioned");
+    expect(attribution.culpritPrompt).toBe(`fix ${FILE}`);
+  });
+
+  it("uses prompt mentions to choose only among the sessions that edited the file", async () => {
+    const attribution = await attribute([
+      { id: "reader", prompt: `read ${FILE}` },
+      { id: "first", calls: [edit(FILE)] },
+      { id: "second", prompt: `fix ${FILE}`, calls: [edit(FILE)] },
+    ]);
+    expect(attribution.sessionId).toBe("second");
+  });
+
+  it("does not pick a session that only mentions the file when several others edited it", async () => {
+    const attribution = await attribute([
+      { id: "reader", prompt: `read ${FILE}` },
+      { id: "first", calls: [edit(FILE)] },
+      { id: "second", calls: [edit(FILE)] },
+    ]);
+    expect(attribution.candidateSessionIds).toEqual(["first", "second"]);
   });
 
   it.each<[string, ToolCall[], ToolCall[]]>([

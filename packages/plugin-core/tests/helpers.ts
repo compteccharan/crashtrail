@@ -60,12 +60,16 @@ export function fakeBlame(commitSha: string, content = ""): GitBlame {
   };
 }
 
-export function createGitRepoWithBug(): { repoPath: string; commitSha: string; filePath: string; line: number } {
+export function createGitRepoWithBug(filePath = "src/checkout.ts"): {
+  repoPath: string;
+  commitSha: string;
+  filePath: string;
+  line: number;
+} {
   const repoPath = mkdtempSync(join(tmpdir(), "crashtrail-"));
   execFileSync("git", ["init", "-b", "main"], { cwd: repoPath });
   execFileSync("git", ["config", "user.email", "dev@example.com"], { cwd: repoPath });
   execFileSync("git", ["config", "user.name", "CrashTrail Test"], { cwd: repoPath });
-  const filePath = "src/checkout.ts";
   const source = [
     "export function total(items: number[]): number {",
     "  return items.reduce((sum, item) => sum + item, 0);",

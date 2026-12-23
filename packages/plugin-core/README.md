@@ -100,7 +100,7 @@ Branch names are never accepted, because they move. The commit or tag must exist
 
 If the test command never returns an exit code (it timed out or was killed), the run is incomplete: the check is `neutral` with the title "Reproduction incomplete", not reproduced and not a success.
 
-When a checkpoint has several sessions and no single prompt mentions the blamed file, the culprit is the only session whose transcript edits that file. If none or several do, the finding and check say the session is ambiguous and list the candidates.
+When a checkpoint has several sessions, the culprit is the only session whose transcript edits the blamed file. If none or several do, it is the only one of those candidates whose prompt mentions the file. Otherwise the finding and check say the session is ambiguous and list the candidates.
 
 ## Tests
 
