@@ -24,8 +24,8 @@ async function trigger(t: ReturnType<typeof setup>, scenario: "vip-coupon" | "gu
   vi.useFakeTimers();
   const { runId } = await t.action(api.playground.triggerLiveCrash, { scenario });
   const started = await t.query(api.playground.getRun, { runId });
-  await vi.advanceTimersByTimeAsync(60_000);
-  await t.finishInProgressScheduledFunctions();
+  // Keeps firing timers while it waits. The pipeline can set its first one late, after a slow import.
+  await t.finishAllScheduledFunctions(vi.runAllTimers);
   return { started, run: (await t.query(api.playground.getRun, { runId }))! };
 }
 

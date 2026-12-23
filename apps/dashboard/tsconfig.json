@@ -1,0 +1,10 @@
+{
+  "extends": "./convex/tsconfig.json",
+  "compilerOptions": {
+    "jsx": "react-jsx",
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "types": ["node", "vite/client"]
+  },
+  "include": ["src", "tests/web", "vite.config.ts"],
+  "exclude": []
+}
