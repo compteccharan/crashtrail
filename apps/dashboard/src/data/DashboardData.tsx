@@ -6,6 +6,8 @@ import type { Doc } from "../../convex/_generated/dataModel";
 import type { Scenario } from "../../convex/lib/scenarios";
 import { SEED_INCIDENTS } from "../../convex/lib/seedData";
 import type { TriggerResult } from "../../convex/playground";
+import { AuthKitConvexProvider, useAccount } from "../auth/Account";
+import type { AuthKitConfig } from "../auth/config";
 import type { ConvexSetup } from "../lib/convexClient";
 import { startLocalRun } from "../lib/localRun";
 import type { Run } from "../lib/run";
@@ -30,7 +32,11 @@ export type Playground = {
   notice: string | null;
   /** The latest runs by anyone, newest first. `null` when Convex has not provided them. */
   recentRuns: Doc<"crashRuns">[] | null;
+  /** The signed-in user's own runs, newest first. `null` for guests and until Convex provides them. */
+  myRuns: Doc<"crashRuns">[] | null;
   trigger: (scenario: Scenario) => Promise<void>;
+  /** Puts an earlier Convex run on screen. */
+  open: (run: Doc<"crashRuns">) => void;
 };
 
 type DashboardData = {
@@ -55,9 +61,19 @@ export function useDashboard(): DashboardData {
   return data;
 }
 
-export function DashboardProvider({ setup, children }: { setup: ConvexSetup; children: ReactNode }) {
+type DashboardProviderProps = { setup: ConvexSetup; authKit?: AuthKitConfig | null; children: ReactNode };
+
+/** Sign-in needs both Convex and an AuthKit config. Without either, no auth provider is mounted. */
+export function DashboardProvider({ setup, authKit, children }: DashboardProviderProps) {
   if (!setup.client) {
     return <BundledProvider reason={setup.reason}>{children}</BundledProvider>;
+  }
+  if (authKit) {
+    return (
+      <AuthKitConvexProvider client={setup.client} config={authKit}>
+        <LiveProvider>{children}</LiveProvider>
+      </AuthKitConvexProvider>
+    );
   }
   return (
     <ConvexProvider client={setup.client}>
@@ -67,14 +83,14 @@ export function DashboardProvider({ setup, children }: { setup: ConvexSetup; chi
 }
 
 function BundledProvider({ reason, children }: { reason: "not_configured" | "invalid_url"; children: ReactNode }) {
-  const { state, trigger } = useRunController(null);
+  const { state, trigger, open } = useRunController(null);
   return (
     <DashboardContext
       value={{
         connection: reason,
         incidents: BUNDLED_INCIDENTS,
         incidentSource: reason,
-        playground: { ...state, recentRuns: null, trigger },
+        playground: { ...state, recentRuns: null, myRuns: null, trigger, open },
       }}
     >
       {children}
@@ -93,22 +109,26 @@ function LiveProvider({ children }: { children: ReactNode }) {
         : "connecting";
 
   const triggerLiveCrash = useAction(api.playground.triggerLiveCrash);
-  const { state, trigger } = useRunController(connection === "connected" ? triggerLiveCrash : null);
+  const { state, trigger, open } = useRunController(connection === "connected" ? triggerLiveCrash : null);
   const remoteRunId = state.active?.origin === "convex" ? state.active.runId : undefined;
+
+  const signedIn = useAccount()?.convexAuth === "accepted";
 
   // `useQueries` returns errors instead of throwing them, so a failing query can't blank the page.
   const queries = useMemo<RequestForQueries>(
     () => ({
       incidents: { query: api.incidents.list, args: {} },
       recentRuns: { query: api.playground.listRuns, args: {} },
+      ...(signedIn && { myRuns: { query: api.playground.myRuns, args: {} } }),
       ...(remoteRunId && { run: { query: api.playground.getRun, args: { runId: remoteRunId } } }),
     }),
-    [remoteRunId],
+    [remoteRunId, signedIn],
   );
   const results = useQueries(queries);
   const incidents: Incident[] | Error | undefined = results.incidents;
   const run: Run | Error | null | undefined = results.run;
   const recentRuns: Doc<"crashRuns">[] | Error | undefined = results.recentRuns;
+  const myRuns: Doc<"crashRuns">[] | Error | undefined = signedIn ? results.myRuns : undefined;
 
   let incidentSource: IncidentSource;
   if (incidents instanceof Error) {
@@ -122,7 +142,9 @@ function LiveProvider({ children }: { children: ReactNode }) {
   const playground: Playground = {
     ...state,
     recentRuns: recentRuns instanceof Error ? null : (recentRuns ?? null),
+    myRuns: myRuns instanceof Error ? null : (myRuns ?? null),
     trigger,
+    open,
   };
   if (state.active && remoteRunId) {
     if (run instanceof Error) {
@@ -153,7 +175,7 @@ type StartRemote = (args: { scenario: Scenario }) => Promise<TriggerResult>;
  * A throttled run does not start at all.
  */
 function useRunController(startRemote: StartRemote | null) {
-  const [state, setState] = useState<Omit<Playground, "trigger" | "recentRuns">>({
+  const [state, setState] = useState<Omit<Playground, "trigger" | "open" | "recentRuns" | "myRuns">>({
     active: null,
     starting: false,
     notice: null,
@@ -203,7 +225,17 @@ function useRunController(startRemote: StartRemote | null) {
     );
   };
 
-  return { state, trigger };
+  const open = (run: Doc<"crashRuns">) => {
+    attempt.current++; // A run that is still starting must not replace this one.
+    stopLocalRun.current?.();
+    setState({
+      active: { scenario: run.scenario, origin: "convex", runId: run.runId, run },
+      starting: false,
+      notice: null,
+    });
+  };
+
+  return { state, trigger, open };
 }
 
 function slowDownNotice(retryAfterMs: number): string {

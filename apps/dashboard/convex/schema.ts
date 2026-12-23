@@ -85,6 +85,8 @@ export default defineSchema({
   crashRuns: defineTable({
     ...runResultFields,
     runId: v.string(),
+    /** The `tokenIdentifier` of whoever started the run while signed in. Guest runs have none. Never sent to clients. */
+    owner: v.optional(v.string()),
     scenario: scenarioValidator,
     mode: runModeValidator,
     status: v.union(v.literal("running"), v.literal("completed"), v.literal("failed")),
@@ -94,7 +96,9 @@ export default defineSchema({
     updates: v.array(
       v.object({ step: stepValidator, at: v.number(), source: stepSourceValidator, detail: v.string() }),
     ),
-  }).index("by_runId", ["runId"]),
+  })
+    .index("by_runId", ["runId"])
+    .index("by_owner", ["owner"]),
 
   crashPatterns: defineTable(patternFields).index("by_key", ["key"]),
 });
