@@ -1,0 +1,10 @@
+Hey, nice work on the fixes, most of the findings are resolved now. The re-review still left 6 open though, 2 medium and 4 low. I saved them in /workspace/crashtrail-notes/current30.txt, can you please clear all of them?
+
+Mainly:
+- Absolute Sentry paths in a monorepo like /srv/deploy/packages/plugin-core/src/runtime.ts get cut down to src/runtime.ts, so blame fails. Please keep the package path. Checking which candidate actually exists in the checkout sounds like a good way to do it.
+- When CRASHTRAIL_REPO_PATH is ".", the node_modules symlink in the worktree points to itself. Resolve it to an absolute path first.
+- Build the installation token client and Entire client once per runtime instead of on every crash.
+- The CLI wiring test uses a test-only override that skips the real handleSentry path. Inject the dependencies instead and drop that override, so the test really exercises the wiring.
+- There's still some unused code left over (HANDLED_EVENT_GROUPS, getCheckpointTranscript in AttributionDeps, createSandboxRunner not exported, etc). Remove it or wire it in properly.
+
+Run npm test and npm run typecheck at the end and make sure they pass. Don't commit or push. Thanks!
