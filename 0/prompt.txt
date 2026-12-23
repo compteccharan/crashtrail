@@ -1,0 +1,6 @@
+Hey, we're getting close, Slop and Security are clean now but Code review still has 2 medium findings:
+
+- In the Daytona runner, if the repro process comes back with no exit code (incomplete or timed out), it still gets treated as a finished result. Please treat a missing exit code as an incomplete run: don't call it reproduced and don't call it a success either. Mark the check as incomplete/neutral, and do the same for the local runner if it can hit this.
+- When a checkpoint has several sessions and none of their prompts mention the file, we just pick the first session, which can be the wrong culprit. Can you look at each session's transcript for an actual edit to the blamed file and pick that session? If it's still unclear, say the attribution is ambiguous instead of guessing.
+
+Please add tests for both, run npm test and npm run typecheck, and don't commit or push. Thanks!
