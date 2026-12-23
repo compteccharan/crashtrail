@@ -1,7 +1,8 @@
 import type { EntireApiClient } from "../entire/client.js";
 import type { CheckpointInfo, CheckpointSessionInfo, SessionTranscriptResponse, TranscriptMessage } from "../entire/types.js";
-import { pickCulpritFrame, repoRelativePath, type ParsedCrash, type StackFrame } from "../sentry/frames.js";
+import { pickCulpritFrame, type ParsedCrash, type StackFrame } from "../sentry/frames.js";
 import type { GitBlame } from "./blame.js";
+import { resolveFramePath } from "./frame-path.js";
 import { resolveBlamedRevision, type BlamedRevision } from "./revision.js";
 
 type CrashLocation = {
@@ -49,6 +50,7 @@ export type AttributionDeps = {
   deployedSha?: string;
 };
 
+/** Throws `UnresolvedFramePathError` when the frame does not match exactly one file in the blamed revision. */
 export async function attributeCrash(crash: ParsedCrash, deps: AttributionDeps): Promise<CulpritAttribution> {
   const frame = pickCulpritFrame(crash.frames);
   if (!frame) {
@@ -56,7 +58,7 @@ export async function attributeCrash(crash: ParsedCrash, deps: AttributionDeps):
   }
   const revision = await resolveBlamedRevision(deps.blame, { configured: deps.deployedSha, release: crash.release });
   const files = await deps.blame.listFiles(revision.sha);
-  const deployedPath = repoRelativePath(frame, deps.repoRootHints, (path) => files.has(path));
+  const deployedPath = resolveFramePath(frame, files, revision.sha, deps.repoRootHints);
   const blamed = await deps.blame.blame(deployedPath, frame.lineno, revision.sha);
   const checkpoints = await deps.entire.checkpointsForCommit(deps.repoId, blamed.commitSha);
   const listed = pickCheckpoint(checkpoints.checkpoints ?? [], blamed.filePath, deployedPath);

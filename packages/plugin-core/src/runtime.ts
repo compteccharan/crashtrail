@@ -2,6 +2,7 @@ import { parsePemPrivateKey } from "./crypto.js";
 import { InstallationTokenClient } from "./auth/tokens.js";
 import { EntireApiClient } from "./entire/client.js";
 import { LocalGitBlame } from "./attribution/blame.js";
+import { UnresolvedFramePathError } from "./attribution/frame-path.js";
 import { runCrashTrail, type CrashTrailDeps } from "./pipeline.js";
 import { createSandboxRunner } from "./sandbox/index.js";
 import { createPluginServer } from "./server.js";
@@ -32,7 +33,15 @@ export function createCrashTrailRuntime(config: PluginConfig, deps: CrashTrailRu
       console.error("CrashTrail pipeline is not configured; set private key, installation, repo path, and repo id");
       return;
     }
-    await runCrashTrail(crash, pipeline);
+    try {
+      await runCrashTrail(crash, pipeline);
+    } catch (error) {
+      if (!(error instanceof UnresolvedFramePathError)) {
+        throw error;
+      }
+      const id = crash.eventId ?? crash.issueId ?? "unknown";
+      console.warn(`sentry ${crash.resource}.${crash.action} ${id}: ${error.message}; skipping attribution`);
+    }
   };
 
   const handleEntire = async (delivery: EntireDelivery) => {
