@@ -1,0 +1,13 @@
+Hey, I want you to start building CrashTrail with me. CrashTrail is a standalone Entire plugin that takes a live Sentry crash, traces it back to the exact Entire Trail and agent session that wrote the buggy line, reproduces it, and opens a Fix Trail.
+
+For this session, please just build the core plugin in packages/plugin-core, in TypeScript. It should stand on its own as an Entire + Sentry plugin, with nothing depending on a web dashboard or any hackathon extras.
+
+Here's what I need in it:
+
+- Entire self-serve plugin auth: sign the Ed25519 JWT and exchange it for an installation token. Also a verifier for Entire's EdDSA webhook signatures, handling the ref, trail_change and trail_change_gates events.
+- An Entire API client that can go from commits to checkpoints to sessions to the full message-tree transcripts, and that can write findings (findings:write), checks (checks:write) and trails (trails:write).
+- A Sentry webhook receiver for error.created and issue.created. It should parse the stack frames, then map the file and line back through git blame to the Entire commit, then the checkpoint, and then the culprit prompt and agent session transcript.
+- A pluggable SandboxRunner interface, with a working local runner that reproduces the crash by running the test, plus a DaytonaSandboxRunner adapter that's ready to use once DAYTONA_API_KEY is set.
+- Clean unit tests that prove the Sentry stack frame to Entire culprit session attribution works end to end, and that the finding and check output is formatted right.
+
+Please check the Entire plugin docs (https://docs.entire.com) for the real auth, webhook and API details instead of guessing. Keep it clean and simple, add a README for packages/plugin-core explaining how to run it, and don't commit any secrets. Run the tests and typecheck at the end and make sure they pass. Don't commit or push, I'll do that myself. Thanks!
