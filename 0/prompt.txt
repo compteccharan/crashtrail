@@ -1,0 +1,9 @@
+Hey can you add a quick coupon discount endpoint to apps/demo-target? POST /checkout/apply-coupon. I'm kinda rushing this one for the demo.
+
+The body looks like { cartTotal, coupon: { code, discount: { type: "percent" | "flat", value } }, tier }, cartTotal in cents. It should return the discount amount and the final total.
+
+One thing though: I want this endpoint to be the crash we demo with CrashTrail, so please leave in a realistic bug, the kind you'd get from rushing. Something like the discount percent coming in as a string for VIP tiers, or the code assuming coupon.discount is always there. It should only crash on a specific demo payload, normal coupons should work fine. Make the crash a TypeError that Sentry catches, and make sure the per-run fingerprint still applies to it.
+
+Also add a small repro script (like npm run repro:coupon) or a flag that sends that demo payload, so we can trigger it easily. Tests should cover the happy paths only, don't "fix" the bug in the tests.
+
+Keep the fingerprint + Sentry setup as it is. Run npm test, npm run typecheck and the build, and don't commit or push. Thanks!
