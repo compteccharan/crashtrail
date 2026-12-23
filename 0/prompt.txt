@@ -1,0 +1,11 @@
+Hey, sorry, the last session got cut off halfway while you were building the dashboard UI in apps/dashboard. Most of it looks like it's there (src/, the pages, components), but a few things are still broken or missing. Can you finish it up?
+
+What I see right now:
+- npm test: tests/localRun.test.ts "a local vip-coupon run matches a simulated Convex run" times out after 5s. Looks like the fake timers and the scheduled Convex functions are waiting on each other, can you sort that out properly instead of just bumping the timeout?
+- npm run typecheck fails in tests/web/setup.tsx line 9: window.scrollTo = vi.fn<typeof window.scrollTo>() doesn't match the scrollTo overloads.
+- npm run build already passes.
+- There's no apps/dashboard/README.md yet, please add a short one on how to run it (with and without Convex).
+
+Then please double check the UI actually covers what I asked for last time: incidents landing view that never shows blank (bundled seed fallback), the full trace Sentry Error -> Stack Frame & git blame -> Entire Commit & Trail #31 -> Checkpoint & Culprit Cursor Prompt -> Sandbox Repro -> Fix Trail Proposal, the Trigger Live Crash playground streaming from Convex with a local simulated fallback, the standalone Plugin tab, the non-blocking WorkOS sign-in slot, and dark/light mode. Clean up anything half-done.
+
+Make sure npm test, npm run typecheck and npm run build all pass, and don't commit or push. Thanks!
