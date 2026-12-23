@@ -1,0 +1,5 @@
+Hey, the Trail review on the Daytona branch found 1 low finding, can you fix it?
+
+packages/plugin-core/tests/daytona.test.ts:19-24 runs the fake clock from a real setInterval(() => vi.advanceTimersByTime(1000), 1). So the polling, delete-retry and hang tests depend on real scheduling instead of moving time forward on their own, and they could get flaky under load. Please make the fake time deterministic, like advancing it explicitly with vi.advanceTimersByTimeAsync / runAllTimersAsync (or another approach that doesn't rely on a real interval), and keep every test checking the same thing as before.
+
+Only touch the tests unless the fix really needs more. Run npm test, npm run typecheck and npm run build in packages/plugin-core. Don't commit or push. Thanks!
