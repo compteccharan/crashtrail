@@ -1,0 +1,5 @@
+Hey, almost there. Security and Slop are clean, and Code review has just 1 medium left:
+
+- git blame runs against whatever the local checkout is on right now, not the version that was actually deployed when the crash happened. If the checkout moved on, we can blame the wrong commit. Can you make blame use the deployed revision? Sentry events usually carry a release, so if the release looks like a commit SHA (or matches a tag/commit in the repo), blame at that revision. Also let me set it with something like CRASHTRAIL_DEPLOYED_SHA. If we can't tell the deployed revision, don't silently blame HEAD if HEAD isn't that revision; at least make it clear in the finding which revision was blamed.
+
+Add tests for it, run npm test and npm run typecheck, and don't commit or push. Thanks!
