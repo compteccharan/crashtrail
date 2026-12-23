@@ -1,0 +1,15 @@
+Hey, I want real WorkOS AuthKit sign-in on the CrashTrail dashboard, replacing the placeholder in apps/dashboard/src/components/SignInSlot.tsx.
+
+The most important thing: judges have to be able to try everything without signing in. The playground and every existing page must stay fully usable as a guest, exactly like now. Signing in is optional and just adds one real benefit: the runs you start while signed in are saved under a "My runs" list.
+
+Here's what I'm thinking, step by step:
+
+1. Frontend auth setup. My other app Spell Duel already does AuthKit + Convex, and it uses @workos-inc/authkit-react with @convex-dev/workos (ConvexProviderWithAuthKit). Please do it the same way in apps/dashboard/src/main.tsx. The client id comes from VITE_WORKOS_CLIENT_ID and the redirect URI from VITE_WORKOS_REDIRECT_URI (fall back to window.location.origin if it's not set). Use devMode like Spell Duel does, since there's no custom auth domain. The dashboard uses hash routes, so make sure the ?code= callback on the root URL still works and the hash route survives the round trip.
+2. If VITE_WORKOS_CLIENT_ID isn't set, or Convex isn't connected, don't mount the auth providers at all and keep the current placeholder behaviour, so local dev and the bundled-data mode keep working.
+3. Convex side: add apps/dashboard/convex/auth.config.ts like Spell Duel's, with the customJwt providers for issuer https://api.workos.com/ and https://api.workos.com/user_management/<clientId>, jwks https://api.workos.com/sso/jwks/<clientId>, reading WORKOS_CLIENT_ID from the Convex env. Careful: if it throws when WORKOS_CLIENT_ID is missing, deploys break, so handle a missing value safely (for example an empty providers list) without accepting anything.
+4. My runs: add an optional owner field on crashRuns (the identity tokenIdentifier), set server-side from ctx.auth.getUserIdentity() when a signed-in user starts a run. Careful here: triggerLiveCrash is an action, so think about how the identity gets to the mutation that inserts the run, and don't trust any user id sent from the client. Add a query myRuns that returns only the caller's runs, and returns an empty list when nobody is signed in. Add an index for it.
+5. UI: the header button becomes a real "Sign in with WorkOS" when auth is available, and shows the user's name/email plus "Sign out" when signed in. Add a "My runs" section in the Playground that only shows when signed in, listing your own runs (scenario, mode, status, time) and letting you open one. Guests see the playground exactly as before, and guest runs stay unowned.
+6. Tests: cover myRuns (signed out gets nothing, user A can't see user B's runs, guest runs aren't claimed), the owner being set from the identity, and the UI still rendering and working for guests. Keep all existing tests green.
+7. Docs: update apps/dashboard/README.md and .env.example with the new variable names (names only, no values).
+
+Run npm test, npm run typecheck and npm run build in apps/dashboard, and also check apps/demo-target and packages/plugin-core still pass. Don't deploy, don't set any env vars, don't commit or push. Thanks!
