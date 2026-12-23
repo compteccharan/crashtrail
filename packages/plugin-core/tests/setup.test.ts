@@ -4,41 +4,41 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { DaytonaSandboxRunner } from "../src/sandbox/daytona.js";
-
-type Exec = { shellCommand: string; cwd?: string; env?: Record<string, string> };
-type ExecResult = { exitCode: number | null; stdout?: string; stderr?: string };
+import { execResponse, FAKE_API_URL, fakeDaytona, wrapped } from "./fake-daytona.js";
 
 const REPRO_COMMAND = "npm test";
 
 describe("Daytona dependency setup", () => {
   it("installs dependencies in the clone before the repro command, without the clone token", async () => {
-    const daytona = fakeDaytona();
+    const daytona = daytonaWithSetup();
     const result = await reproduce(daytona);
 
     expect(daytona.execs).toHaveLength(3);
     const [clone, setup, repro] = daytona.execs;
-    expect(clone?.shellCommand).toContain("git clone");
-    expect(setup?.shellCommand).toContain("npm ci");
-    expect(setup?.cwd).toBe("/workspace/repo");
+    expect(clone?.command).toContain("git clone");
+    expect(setup?.command).toContain("npm ci");
+    expect(setup?.cwd).toBe("/tmp/crashtrail-repo");
     expect(JSON.stringify(setup)).not.toContain("clone-token");
-    expect(repro?.shellCommand).toBe(REPRO_COMMAND);
+    expect(repro?.command).toBe(wrapped(REPRO_COMMAND));
+    expect(JSON.stringify(repro)).not.toContain("clone-token");
     expect(result.exitCode).toBe(1);
   });
 
   it("uses a configured setup command instead of lockfile detection", async () => {
-    const daytona = fakeDaytona();
+    const daytona = daytonaWithSetup();
     await reproduce(daytona, "make deps");
-    expect(daytona.execs.map((exec) => exec.shellCommand).slice(1)).toEqual(["make deps", REPRO_COMMAND]);
+    expect(daytona.execs.map((exec) => exec.command).slice(1)).toEqual([wrapped("make deps"), wrapped(REPRO_COMMAND)]);
   });
 
   it.each([
-    ["exits non-zero", { exitCode: 1, stderr: "npm error ERESOLVE" }, /dependency setup failed: npm error ERESOLVE/],
-    ["never reports an exit code", { exitCode: null }, /dependency setup failed: no exit code/],
-  ])("throws, skips the repro, and destroys the sandbox when setup %s", async (_name, setupResult, message) => {
-    const daytona = fakeDaytona(setupResult);
+    ["exits non-zero", () => execResponse(1, "npm error ERESOLVE"), /dependency setup failed: npm error ERESOLVE/],
+    ["never reports an exit code", () => Response.json({ result: "" }), /dependency setup failed: no exit code/],
+    ["times out", () => Response.json({ message: "timeout" }, { status: 408 }), /dependency setup failed: command timed out/],
+  ])("throws, skips the repro, and destroys the sandbox when setup %s", async (_name, setupResponse, message) => {
+    const daytona = daytonaWithSetup(setupResponse);
     await expect(reproduce(daytona)).rejects.toThrow(message);
-    expect(daytona.execs.some((exec) => exec.shellCommand === REPRO_COMMAND)).toBe(false);
-    expect(daytona.destroyed()).toBe(true);
+    expect(daytona.execs.some((exec) => exec.command === wrapped(REPRO_COMMAND))).toBe(false);
+    expect(daytona.deletes()).toBe(1);
   });
 
   it.each<[string, Record<string, string>, string[]]>([
@@ -75,7 +75,7 @@ describe("Daytona dependency setup", () => {
 function reproduce(daytona: ReturnType<typeof fakeDaytona>, setupCommand?: string) {
   const runner = new DaytonaSandboxRunner({
     apiKey: "daytona-key",
-    apiUrl: "https://api.daytona.test",
+    apiUrl: FAKE_API_URL,
     fetch: daytona.fetch,
   });
   return runner.reproduce({
@@ -87,32 +87,22 @@ function reproduce(daytona: ReturnType<typeof fakeDaytona>, setupCommand?: strin
   });
 }
 
-function fakeDaytona(setupResult: ExecResult = { exitCode: 0 }) {
-  const execs: Exec[] = [];
-  let destroyed = false;
-  const fetchMock: typeof fetch = async (input, init) => {
-    if (init?.method === "DELETE") {
-      destroyed = true;
-      return new Response(null, { status: 204 });
-    }
-    if (!String(input).includes("/processes")) {
-      return Response.json({ id: "sbx_1", status: "running", toolbox_proxy_url: "https://toolbox.example" });
-    }
-    const exec = JSON.parse(String(init?.body)) as Exec;
-    execs.push(exec);
-    if (exec.shellCommand.includes("git clone")) {
-      return Response.json({ exitCode: 0 });
-    }
-    return Response.json(exec.shellCommand === REPRO_COMMAND ? { exitCode: 1, stderr: "TypeError: boom" } : setupResult);
-  };
-  return { fetch: fetchMock, execs, destroyed: () => destroyed };
+function daytonaWithSetup(setupResponse: () => Response = () => execResponse(0)) {
+  return fakeDaytona({
+    exec: ({ command }) => {
+      if (command.includes("git clone")) {
+        return execResponse(0);
+      }
+      return command === wrapped(REPRO_COMMAND) ? execResponse(1, "TypeError: boom") : setupResponse();
+    },
+  });
 }
 
 /** Runs the command the runner sends to Daytona in a real shell, with stub package managers as the whole PATH. */
 async function runDefaultSetup(files: Record<string, string>, tools: string[], exitCode = 0) {
-  const daytona = fakeDaytona();
+  const daytona = daytonaWithSetup();
   await reproduce(daytona);
-  const command = daytona.execs[1]?.shellCommand ?? "";
+  const command = daytona.execs[1]?.command ?? "";
 
   const root = mkdtempSync(join(tmpdir(), "crashtrail-setup-"));
   const repo = join(root, "repo");

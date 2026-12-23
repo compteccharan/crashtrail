@@ -11,7 +11,6 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { describe, expect, it } from "vitest";
-import { DaytonaSandboxRunner } from "../src/sandbox/daytona.js";
 import { LocalSandboxRunner } from "../src/sandbox/local.js";
 import { createGitRepoWithBug } from "./helpers.js";
 
@@ -174,135 +173,6 @@ describe("sandbox runners", () => {
     });
     expect(result).toMatchObject({ reproduced: false, exitCode: null });
   });
-
-  it.each([{}, { exitCode: null }, { exit_code: null }])(
-    "treats a Daytona repro without an exit code as incomplete: %j",
-    async (processResult) => {
-      const fetchMock: typeof fetch = async (input, init) => {
-        const url = String(input);
-        if (url.includes("/processes")) {
-          const body = JSON.parse(String(init?.body)) as { shellCommand: string };
-          return jsonResponse(body.shellCommand === "npm test" ? { ...processResult, stdout: "partial" } : { exitCode: 0 });
-        }
-        return jsonResponse({ id: "sbx_1", status: "running", toolbox_proxy_url: "https://toolbox.example" });
-      };
-      const runner = new DaytonaSandboxRunner({ apiKey: "key", apiUrl: "https://api.daytona.test", fetch: fetchMock });
-      const result = await runner.reproduce({
-        command: "npm test",
-        cloneUrl: "https://example.test/repo.git",
-        commitSha: "a".repeat(40),
-      });
-      expect(result).toMatchObject({ reproduced: false, exitCode: null, stdout: "partial" });
-    },
-  );
-
-  it("requires DAYTONA_API_KEY before calling Daytona", async () => {
-    const runner = new DaytonaSandboxRunner({ apiKey: "" });
-    await expect(runner.reproduce({ command: "npm test" })).rejects.toThrow(/DAYTONA_API_KEY/);
-  });
-
-  it("clones, checks out the culprit commit, runs tests, and destroys the sandbox", async () => {
-    const calls: Array<{ url: string; method: string; body?: string }> = [];
-    const fetchMock: typeof fetch = async (input, init) => {
-      const url = String(input);
-      const method = init?.method ?? "GET";
-      calls.push({ url, method, body: typeof init?.body === "string" ? init.body : undefined });
-      if (method === "POST" && url.endsWith("/sandboxes")) {
-        return jsonResponse({ id: "sbx_1", toolbox_proxy_url: "https://toolbox.example" });
-      }
-      if (method === "GET" && url.includes("/sandboxes/sbx_1")) {
-        return jsonResponse({ id: "sbx_1", status: "running", toolbox_proxy_url: "https://toolbox.example" });
-      }
-      if (method === "POST" && url.includes("/processes")) {
-        const body = JSON.parse(String(init?.body)) as { shellCommand: string };
-        if (body.shellCommand.includes("git clone")) {
-          return jsonResponse({ exitCode: 0, stdout: "cloned", stderr: "" });
-        }
-        if (body.shellCommand !== "npm test") {
-          return jsonResponse({ exitCode: 0, stdout: "installed", stderr: "" });
-        }
-        return jsonResponse({
-          exitCode: 1,
-          stdout: "TypeError: Cannot read properties of undefined",
-          stderr: "",
-        });
-      }
-      if (method === "DELETE") {
-        return new Response(null, { status: 204 });
-      }
-      return new Response("not found", { status: 404 });
-    };
-
-    const runner = new DaytonaSandboxRunner({ apiKey: "daytona-key", apiUrl: "https://api.daytona.test", fetch: fetchMock });
-    const result = await runner.reproduce({
-      command: "npm test",
-      cloneUrl: "https://aws-us-east-2.entire.io/et/acme/checkout.git",
-      cloneToken: "clone-token",
-      commitSha: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-    });
-    expect(result.exitCode).toBe(1);
-    expect(result.stdout).toContain("TypeError");
-    const clone = calls.find((call) => call.body?.includes("git clone"));
-    expect(clone?.body).toContain("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
-    expect(clone?.body).toContain("/workspace/repo");
-    expect(calls.some((call) => call.method === "DELETE" && call.url.includes("/sandboxes/sbx_1"))).toBe(true);
-  });
-
-  it("destroys the sandbox when waiting for it to start fails", async () => {
-    const calls: Array<{ url: string; method: string }> = [];
-    const fetchMock: typeof fetch = async (input, init) => {
-      const url = String(input);
-      const method = init?.method ?? "GET";
-      calls.push({ url, method });
-      if (method === "POST" && url.endsWith("/sandboxes")) {
-        return jsonResponse({ id: "sbx_wait", toolbox_proxy_url: "https://toolbox.example" });
-      }
-      if (method === "GET" && url.includes("/sandboxes/sbx_wait")) {
-        throw new Error("network down");
-      }
-      if (method === "DELETE") {
-        return new Response(null, { status: 204 });
-      }
-      return new Response("not found", { status: 404 });
-    };
-    const runner = new DaytonaSandboxRunner({ apiKey: "daytona-key", apiUrl: "https://api.daytona.test", fetch: fetchMock });
-    await expect(
-      runner.reproduce({
-        command: "npm test",
-        cloneUrl: "https://example.test/repo.git",
-        commitSha: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-      }),
-    ).rejects.toThrow(/network down/);
-    expect(calls.some((call) => call.method === "DELETE" && call.url.includes("/sandboxes/sbx_wait"))).toBe(true);
-  });
-
-  it("fails when clone or checkout exits non-zero", async () => {
-    const fetchMock: typeof fetch = async (input, init) => {
-      const url = String(input);
-      const method = init?.method ?? "GET";
-      if (method === "POST" && url.endsWith("/sandboxes")) {
-        return jsonResponse({ id: "sbx_clone", toolbox_proxy_url: "https://toolbox.example" });
-      }
-      if (method === "GET" && url.includes("/sandboxes/sbx_clone")) {
-        return jsonResponse({ id: "sbx_clone", status: "running", toolbox_proxy_url: "https://toolbox.example" });
-      }
-      if (method === "POST" && url.includes("/processes")) {
-        return jsonResponse({ exitCode: 128, stdout: "", stderr: "fatal: checkout failed" });
-      }
-      if (method === "DELETE") {
-        return new Response(null, { status: 204 });
-      }
-      return new Response("not found", { status: 404 });
-    };
-    const runner = new DaytonaSandboxRunner({ apiKey: "daytona-key", apiUrl: "https://api.daytona.test", fetch: fetchMock });
-    await expect(
-      runner.reproduce({
-        command: "npm test",
-        cloneUrl: "https://example.test/repo.git",
-        commitSha: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
-      }),
-    ).rejects.toThrow(/clone|checkout/i);
-  });
 });
 
 /** An npm workspace installed at HEAD, where `@acme/lib` exports "culprit" at the culprit commit and "head" at HEAD. */
@@ -329,11 +199,4 @@ function createWorkspaceRepo(): { repoPath: string; culprit: string } {
   git("commit", "-am", "Change lib");
   execFileSync("npm", ["install", "--offline", "--no-audit", "--no-fund"], { cwd: repoPath, stdio: "pipe" });
   return { repoPath, culprit };
-}
-
-function jsonResponse(body: unknown): Response {
-  return new Response(JSON.stringify(body), {
-    status: 200,
-    headers: { "Content-Type": "application/json" },
-  });
 }

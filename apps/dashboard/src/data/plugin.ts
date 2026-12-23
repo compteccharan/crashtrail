@@ -69,7 +69,7 @@ export const ENV_GROUPS = [
     title: "Sandbox and server",
     vars: [
       { name: "DAYTONA_API_KEY", note: "Optional. Without it, repro runs in a local git worktree" },
-      { name: "DAYTONA_API_URL", note: "Defaults to https://api.daytona.com" },
+      { name: "DAYTONA_API_URL", note: "Defaults to https://app.daytona.io/api" },
       { name: "PORT", note: "Defaults to 8787" },
     ],
   },
