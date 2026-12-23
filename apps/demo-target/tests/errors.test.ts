@@ -53,6 +53,36 @@ describe("errors", () => {
   });
 });
 
+// These bugs are deliberate: the demos need them. The payloads match scripts/repro-*.mjs.
+describe("demo crashes", () => {
+  it.each([
+    {
+      name: "a VIP coupon without a discount",
+      path: "/checkout/apply-coupon",
+      payload: { cartTotal: 12000, coupon: { code: "VIP20" }, tier: "vip", runId: "coupon-test" },
+      message: "Cannot read properties of undefined (reading 'type')",
+    },
+    {
+      name: "a guest checkout without a billing profile",
+      path: "/invoices/format-customer",
+      payload: {
+        invoice: { id: "inv_1042", amount: 12999, currency: "USD", issuedAt: "2026-12-23T03:30:00Z" },
+        customer: { name: "Guest Shopper", email: "guest@example.com" },
+        runId: "invoice-test",
+      },
+      message: "Cannot read properties of undefined (reading 'timezone')",
+    },
+  ])("still crashes on $name and reports it once", async ({ path, payload, message }) => {
+    const response = await postJson(`${app.url}${path}`, payload);
+    expect(response.status).toBe(500);
+    const crashes = (await reported()).map((event) => ({
+      message: event.exception?.values?.[0]?.value,
+      fingerprint: event.fingerprint,
+    }));
+    expect(crashes).toEqual([{ message, fingerprint: ["demo", payload.runId] }]);
+  });
+});
+
 describe("per-run fingerprint", () => {
   it("uses runId from the body", async () => {
     await crash({ runId: "run-body" });
