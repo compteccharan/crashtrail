@@ -1,0 +1,172 @@
+export type StackFrame = {
+  filename: string;
+  absPath?: string;
+  function?: string;
+  lineno: number;
+  colno?: number;
+  inApp: boolean;
+  contextLine?: string;
+};
+
+export type ParsedCrash = {
+  resource: "error" | "issue";
+  action: string;
+  issueId?: string;
+  eventId?: string;
+  title?: string;
+  exceptionType?: string;
+  exceptionValue?: string;
+  frames: StackFrame[];
+  raw: unknown;
+};
+
+type SentryFrame = {
+  filename?: string | null;
+  abs_path?: string | null;
+  function?: string | null;
+  lineno?: number | null;
+  colno?: number | null;
+  in_app?: boolean | null;
+  context_line?: string | null;
+};
+
+type ExceptionValue = {
+  type?: string;
+  value?: string;
+  stacktrace?: { frames?: SentryFrame[] | null } | null;
+};
+
+export function parseSentryWebhook(resource: string, body: unknown): ParsedCrash | undefined {
+  if (!body || typeof body !== "object") {
+    return undefined;
+  }
+  const payload = body as Record<string, unknown>;
+  const action = typeof payload.action === "string" ? payload.action : "";
+  const data = (payload.data ?? {}) as Record<string, unknown>;
+
+  if (resource === "error" && action === "created") {
+    const error = (data.error ?? {}) as Record<string, unknown>;
+    return crashFromError("error", action, error, body);
+  }
+
+  if (resource === "issue" && action === "created") {
+    const issue = (data.issue ?? {}) as Record<string, unknown>;
+    const category = typeof issue.issueCategory === "string" ? issue.issueCategory.toLowerCase() : "error";
+    if (category !== "error") {
+      return {
+        resource: "issue",
+        action,
+        issueId: stringish(issue.id),
+        title: stringish(issue.title),
+        frames: [],
+        raw: body,
+      };
+    }
+    const nestedError = (issue.error ?? data.error ?? issue) as Record<string, unknown>;
+    const parsed = crashFromError("issue", action, nestedError, body);
+    parsed.issueId = parsed.issueId ?? stringish(issue.id);
+    parsed.title = parsed.title ?? stringish(issue.title);
+    if (parsed.frames.length === 0) {
+      const metadata = (issue.metadata ?? {}) as Record<string, unknown>;
+      const filename = stringish(metadata.filename);
+      const lineno = typeof metadata.lineno === "number" ? metadata.lineno : undefined;
+      if (filename && lineno) {
+        parsed.frames = [{ filename, lineno, inApp: true }];
+      }
+    }
+    return parsed;
+  }
+
+  return undefined;
+}
+
+function crashFromError(
+  resource: "error" | "issue",
+  action: string,
+  error: Record<string, unknown>,
+  raw: unknown,
+): ParsedCrash {
+  const exception = (error.exception ?? {}) as { values?: ExceptionValue[] | null };
+  const values = exception.values ?? [];
+  const last = values[values.length - 1];
+  const frames = flattenFrames(values);
+  return {
+    resource,
+    action,
+    issueId: stringish(error.issue_id),
+    eventId: stringish(error.event_id),
+    title: stringish(error.title),
+    exceptionType: last?.type,
+    exceptionValue: last?.value,
+    frames,
+    raw,
+  };
+}
+
+function flattenFrames(values: ExceptionValue[]): StackFrame[] {
+  const frames: StackFrame[] = [];
+  for (const value of values) {
+    for (const frame of value.stacktrace?.frames ?? []) {
+      const filename = frame.filename ?? frame.abs_path ?? "";
+      const lineno = frame.lineno ?? 0;
+      if (!filename || lineno < 1) {
+        continue;
+      }
+      frames.push({
+        filename,
+        absPath: frame.abs_path ?? undefined,
+        function: frame.function ?? undefined,
+        lineno,
+        colno: frame.colno ?? undefined,
+        inApp: Boolean(frame.in_app),
+        contextLine: frame.context_line ?? undefined,
+      });
+    }
+  }
+  return frames;
+}
+
+/** Sentry frames are oldest → newest. Prefer the newest in-app frame. */
+export function pickCulpritFrame(frames: StackFrame[]): StackFrame | undefined {
+  for (let i = frames.length - 1; i >= 0; i -= 1) {
+    const frame = frames[i];
+    if (frame?.inApp) {
+      return frame;
+    }
+  }
+  return frames[frames.length - 1];
+}
+
+export function repoRelativePath(frame: StackFrame, repoRootHints: string[] = []): string {
+  const candidates = [frame.filename, frame.absPath].filter((value): value is string => Boolean(value));
+  for (const candidate of candidates) {
+    let path = candidate.replace(/^file:\/\//, "").replace(/\\/g, "/");
+    path = path.replace(/^webpack:\/\//, "").replace(/^\.\//, "");
+    for (const hint of repoRootHints) {
+      const normalized = hint.replace(/\\/g, "/").replace(/\/+$/, "");
+      if (path.startsWith(`${normalized}/`)) {
+        return path.slice(normalized.length + 1);
+      }
+    }
+    if (path.startsWith("/")) {
+      const parts = path.split("/").filter(Boolean);
+      const marker = parts.findIndex((part) => part === "src" || part === "lib" || part === "app" || part === "packages");
+      if (marker >= 0) {
+        return parts.slice(marker).join("/");
+      }
+      return parts.slice(-3).join("/");
+    }
+    return path.replace(/^\//, "");
+  }
+  return frame.filename;
+}
+
+function stringish(value: unknown): string | undefined {
+  if (typeof value === "string" && value.length > 0) {
+    return value;
+  }
+  if (typeof value === "number") {
+    return String(value);
+  }
+  return undefined;
+}

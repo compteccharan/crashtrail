@@ -1,0 +1,121 @@
+import { describe, expect, it } from "vitest";
+import { formatCheck, formatFinding } from "../src/report/format.js";
+import type { CulpritAttribution } from "../src/attribution/pipeline.js";
+import type { ParsedCrash } from "../src/sentry/frames.js";
+
+const crash: ParsedCrash = {
+  resource: "error",
+  action: "created",
+  issueId: "42",
+  eventId: "evt_checkout",
+  title: "TypeError: boom",
+  exceptionType: "TypeError",
+  exceptionValue: "boom",
+  frames: [],
+  raw: {},
+};
+
+const attribution: CulpritAttribution = {
+  frame: { filename: "src/checkout.ts", lineno: 6, inApp: true },
+  filePath: "src/checkout.ts",
+  line: 6,
+  commitSha: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  blamedLine: "  return total(items) / items.length;",
+  checkpoint: {
+    checkpointId: "01KVBJCWYA4YW6J5M9GP655HZN",
+    commitSha: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    commitMessage: "Add checkout helper",
+    commitSubject: "Add checkout helper",
+    filesTouched: ["src/checkout.ts"],
+    sessionCount: 1,
+    sessions: [],
+  },
+  session: {
+    sessionId: "019edf9f-session",
+    prompt: "add a checkout helper that averages item totals",
+    agent: "cursor",
+    steps: 4,
+  },
+  sessionId: "019edf9f-session",
+  culpritPrompt: "add a checkout helper that averages item totals",
+  transcript: {
+    sessionId: "019edf9f-session",
+    sessions: [],
+    session: { agent: "cursor", displayName: "Cursor" },
+  },
+};
+
+describe("finding and check output formatting", () => {
+  it("formats a line-level Entire finding with the culprit session", () => {
+    const finding = formatFinding({
+      crash,
+      attribution,
+      branch: "main",
+      attemptId: "crashtrail-evt_checkout",
+      reproduction: {
+        reproduced: true,
+        exitCode: 1,
+        stdout: "",
+        stderr: "fail",
+        runner: "local",
+      },
+    });
+
+    expect(finding.client_id).toBe("crashtrail:42:src/checkout.ts:6");
+    expect(finding.severity).toBe("high");
+    expect(finding.location).toEqual({
+      granularity: "line",
+      file_path: "src/checkout.ts",
+      start_line: 6,
+      selected_text: "  return total(items) / items.length;",
+    });
+    expect(finding.body).toContain("019edf9f-session");
+    expect(finding.body).toContain("add a checkout helper that averages item totals");
+    expect(finding.body).toContain("01KVBJCWYA4YW6J5M9GP655HZN");
+    expect(finding.body).toContain("failed as expected");
+  });
+
+  it("formats a CrashTrail check suite and reproduce run", () => {
+    const check = formatCheck({
+      crash,
+      attribution,
+      branch: "main",
+      attemptId: "crashtrail-evt_checkout",
+      now: new Date("2026-12-23T00:03:51.004Z"),
+      reproduction: {
+        reproduced: true,
+        exitCode: 1,
+        stdout: "",
+        stderr: "fail",
+        runner: "local",
+      },
+    });
+
+    expect(check).toEqual({
+      branch: "main",
+      check_suite: {
+        key: "crashtrail",
+        name: "CrashTrail",
+        external_id: "crashtrail-evt_checkout",
+        status: "completed",
+        conclusion: "failure",
+        external_updated_at: "2026-12-23T00:03:51.004Z",
+      },
+      check_runs: [
+        {
+          key: "reproduce",
+          name: "Reproduce crash",
+          external_id: "crashtrail-evt_checkout/reproduce",
+          status: "completed",
+          conclusion: "failure",
+          external_updated_at: "2026-12-23T00:03:51.004Z",
+          output: {
+            title: "Crash reproduced",
+            summary:
+              "src/checkout.ts:6 last changed in aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.\nCulprit session 019edf9f-session.\nPrompt: add a checkout helper that averages item totals",
+          },
+        },
+      ],
+    });
+  });
+});
