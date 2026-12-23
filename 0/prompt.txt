@@ -1,0 +1,7 @@
+Hey, Slop left 2 small low findings on the demo target PR, can you clean them up real quick?
+
+1. scripts/repro-coupon.mjs and scripts/repro-invoice.mjs are basically copies of each other (env loading, URL building, the fetch, checking for a 500, error messages). Can you move the shared part into one helper, like scripts/repro.mjs, and keep repro:coupon and repro:invoice working the same way as now, including passing a custom run id?
+
+2. The tests only cover happy paths, so if someone "fixes" the coupon discount or billingProfile bugs the suite would still pass and the demo repros would quietly stop crashing. Please add tests that post the same payloads the repro scripts send (VIP coupon missing discount, and a guest checkout with no billing profile) and check both come back as HTTP 500, plus one event gets reported if that's easy to check.
+
+Please don't change the actual bugs or the Sentry fingerprint setup. Run npm test, npm run typecheck and the build in apps/demo-target, and don't commit or push. Thanks!
