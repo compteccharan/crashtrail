@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createCrashTrailRuntime } from "../src/runtime.js";
 import type { PluginConfig } from "../src/config.js";
 import type { ReproduceRequest, SandboxRunner } from "../src/sandbox/types.js";
@@ -9,6 +9,10 @@ const CORE = "https://core.test";
 const REGION = "https://region.test";
 
 describe("CLI runtime wiring", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   it("runs the attribution pipeline and reuses the Entire clients across crashes", async () => {
     const repo = createGitRepoWithBug();
     const entire = fakeEntire(repo.commitSha, repo.filePath);
@@ -69,6 +73,47 @@ describe("CLI runtime wiring", () => {
     await runtime.handleSentry(crashAt("evt_1", repo.originalPath, repo.originalLine));
 
     expect(reproductions[0]?.commitSha).toBe(repo.commitSha);
+  });
+
+  it("logs one result line per crash without credentials, sandbox output or the raw event", async () => {
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    const repo = createGitRepoWithBug();
+    const entire = fakeEntire(repo.commitSha, repo.filePath);
+    const sandbox: SandboxRunner = {
+      async reproduce() {
+        return { reproduced: true, exitCode: 1, stdout: "sandbox-stdout", stderr: "TypeError: boom", runner: "local" };
+      },
+    };
+    const config = configFor(repo.repoPath);
+    const runtime = createCrashTrailRuntime(config, { fetch: entire.fetch, sandbox });
+
+    await runtime.handleSentry({
+      ...crashAt("evt_1", repo.filePath, repo.line),
+      issueId: "42",
+      raw: { request: { cookies: "raw-event-cookie" } },
+    });
+
+    const prefix = "crashtrail result ";
+    const lines = log.mock.calls.map(([line]) => String(line)).filter((line) => line.startsWith(prefix));
+    expect(lines).toHaveLength(1);
+    const line = lines[0] ?? "";
+    expect(JSON.parse(line.slice(prefix.length))).toEqual({
+      eventId: "evt_1",
+      issueId: "42",
+      file: `${repo.filePath}:${repo.line}`,
+      commitSha: repo.commitSha,
+      blamedAt: { sha: repo.commitSha, source: "head", unresolved: [] },
+      checkpointId: "cp_1",
+      sessionId: "session_1",
+      candidateSessionIds: null,
+      culpritPrompt: "add a checkout helper",
+      check: { title: "Crash reproduced", summary: expect.stringContaining("Culprit session session_1.") },
+      checkConclusion: "failure",
+      trail: null,
+    });
+    for (const secret of ["inst_token", "sentry-secret", "PRIVATE KEY", "sandbox-stdout", "raw-event-cookie"]) {
+      expect(line).not.toContain(secret);
+    }
   });
 });
 
