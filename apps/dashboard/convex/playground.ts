@@ -5,6 +5,7 @@ import { action, internalAction, internalMutation, query, type ActionCtx } from 
 import { recallPattern, storePattern, summarizeRootCause } from "./lib/ai";
 import { callDemoTarget, type CrashOutcome } from "./lib/demoTarget";
 import { scenarioValidator } from "./lib/scenarios";
+import { findRunEvent, type SentryLookup } from "./lib/sentry";
 import { nextStep, STEPS, stepValidator, type Step } from "./lib/steps";
 import { runModeValidator, runResultFields, stepSourceValidator } from "./schema";
 
@@ -115,17 +116,31 @@ export const runPipeline = internalAction({
     };
 
     try {
+      const startedAt = Date.now();
       const outcome = await callDemoTarget(process.env.DEMO_TARGET_URL, scenario, runId);
       await complete("triggered", outcome.mode, describeOutcome(outcome), outcome);
 
-      // Nothing here asks Sentry, so this step never claims to be live.
-      await complete(
-        "sentry_caught",
-        "simulated",
-        outcome.mode === "live"
-          ? `Not checked in Sentry. With SENTRY_DSN set, the demo target reports this crash with fingerprint ["demo", "${runId}"].`
-          : "Simulated. Nothing was sent to Sentry.",
-      );
+      if (outcome.mode === "live") {
+        const lookup = await findRunEvent({
+          token: process.env.SENTRY_AUTH_TOKEN,
+          org: process.env.SENTRY_ORG,
+          project: process.env.SENTRY_PROJECT,
+          runId,
+          startedAt,
+        });
+        if (lookup.status === "found") {
+          const { issueId, issueUrl, eventId, error } = lookup.event;
+          await complete("sentry_caught", "live", `Sentry recorded this run's crash as ${issueId}. ${error}`, {
+            sentryIssueId: issueId,
+            sentryEventId: eventId,
+            sentryIssueUrl: issueUrl,
+          });
+        } else {
+          await complete("sentry_caught", "simulated", describeMissingEvent(lookup, runId));
+        }
+      } else {
+        await complete("sentry_caught", "simulated", "Simulated: the crash wasn't live, so Sentry wasn't checked.");
+      }
 
       const incident = await ctx.runQuery(internal.incidents.byScenario, { scenario });
       if (!incident) {
@@ -253,6 +268,20 @@ async function analyze(ctx: ActionCtx, incident: Doc<"incidents">): Promise<RunR
     result.pattern = { key: seeded.key, title: seeded.title, text: seeded.description, source: "seeded" };
   }
   return result;
+}
+
+function describeMissingEvent(lookup: Exclude<SentryLookup, { status: "found" }>, runId: string): string {
+  const expected = `With SENTRY_DSN set, the demo target reports this crash with fingerprint ["demo", "${runId}"].`;
+  switch (lookup.status) {
+    case "no_token":
+      return `Simulated: no Sentry token on the server. Not checked in Sentry. ${expected}`;
+    case "not_found":
+      return `Simulated: Sentry didn't show this run's event yet. ${expected}`;
+    case "api_error": {
+      const problem = lookup.httpStatus ? `returned HTTP ${lookup.httpStatus}` : "could not be read";
+      return `Simulated: the Sentry API ${problem}. Not confirmed in Sentry. ${expected}`;
+    }
+  }
 }
 
 function describeOutcome(outcome: CrashOutcome): string {

@@ -315,6 +315,22 @@ function PipelineStep({
 
 /** What the run learned at a step, beyond the one-line detail. */
 function StepResult({ step, run }: { step: Step; run: Run }) {
+  if (step === "sentry_caught" && run.sentryIssueId && run.sentryIssueUrl) {
+    return (
+      <div className="mt-3">
+        <Facts>
+          <Fact label="Issue">
+            <ExternalLink href={run.sentryIssueUrl}>{run.sentryIssueId}</ExternalLink>
+          </Fact>
+          {run.sentryEventId && (
+            <Fact label="Event">
+              <Identifier value={run.sentryEventId} label="event ID" />
+            </Fact>
+          )}
+        </Facts>
+      </div>
+    );
+  }
   if (step === "blamed" && run.blamedCommitSha) {
     return (
       <div className="mt-3">

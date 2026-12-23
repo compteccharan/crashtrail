@@ -35,6 +35,9 @@ All are optional. Without them, the dashboard uses seeded or simulated results a
 | `VITE_WORKOS_REDIRECT_URI` | `.env.local` | Where WorkOS returns after sign-in. Defaults to the page's origin. |
 | `WORKOS_CLIENT_ID` | Convex | The same client ID, so Convex can check sign-ins |
 | `DEMO_TARGET_URL` | Convex | Base URL of [`apps/demo-target`](../demo-target), for live crashes. Convex must be able to reach it, so a cloud deployment needs a public URL. |
+| `SENTRY_AUTH_TOKEN` | Convex | Read-only Sentry token with the `event:read` scope, for finding a live run's real event |
+| `SENTRY_ORG` | Convex | Sentry organization slug. Defaults to `charancodes`. |
+| `SENTRY_PROJECT` | Convex | Sentry project slug. Defaults to `crashtrail-demo`. It must be the project the demo target's `SENTRY_DSN` belongs to. |
 | `SUPERMEMORY_API_KEY` | Convex | Stores and recalls crash patterns |
 | `GEMINI_API_KEY` | Convex | Writes the root-cause summary |
 
@@ -58,7 +61,9 @@ There is no custom WorkOS auth domain, so AuthKit runs in `devMode` and keeps it
 
 ## Limits
 
-In a live run, only the crash itself is live. The Sentry step is always simulated, and the later steps use the seeded incident, apart from the optional Gemini and Supermemory results.
+In a live run, only the crash and the Sentry step can be live. The later steps use the seeded incident, apart from the optional Gemini and Supermemory results.
+
+The Sentry step is live only when Convex finds that run's own event, matched by the hash of its fingerprint, `["demo", runId]`. It keeps looking for up to about 10 seconds. Without a token, or if the event doesn't show up or the API fails, the step is labelled simulated and says why. Simulated crashes are never looked up.
 
 Starting runs is limited for everyone together: one every 3 seconds, and 10 per minute. The limits are at the top of `convex/playground.ts`.
 

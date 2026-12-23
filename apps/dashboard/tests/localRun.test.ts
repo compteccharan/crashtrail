@@ -12,6 +12,7 @@ beforeEach(() => {
   vi.stubEnv("DEMO_TARGET_URL", "");
   vi.stubEnv("SUPERMEMORY_API_KEY", "");
   vi.stubEnv("GEMINI_API_KEY", "");
+  vi.stubEnv("SENTRY_AUTH_TOKEN", "");
   vi.useFakeTimers();
 });
 afterEach(() => {

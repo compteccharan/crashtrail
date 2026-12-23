@@ -2,6 +2,7 @@ import { convexTest } from "convex-test";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { api, internal } from "../convex/_generated/api";
 import { SEED_INCIDENTS } from "../convex/lib/seedData";
+import { fingerprintHash } from "../convex/lib/sentry";
 import { STEPS } from "../convex/lib/steps";
 import schema from "../convex/schema";
 
@@ -12,6 +13,9 @@ beforeEach(() => {
   vi.stubEnv("DEMO_TARGET_URL", "");
   vi.stubEnv("SUPERMEMORY_API_KEY", "");
   vi.stubEnv("GEMINI_API_KEY", "");
+  vi.stubEnv("SENTRY_AUTH_TOKEN", "");
+  vi.stubEnv("SENTRY_ORG", "");
+  vi.stubEnv("SENTRY_PROJECT", "");
 });
 afterEach(() => {
   vi.useRealTimers();
@@ -106,6 +110,91 @@ test("a live crash records the status, counts the pattern, and survives reseedin
 
   await t.mutation(internal.seed.seed, {});
   expect((await t.query(api.patterns.list, {}))[0]!.timesSeen).toBe(3);
+});
+
+const SENTRY_TOKEN = "sntryu_secret";
+
+/** A demo target that crashes, and a Sentry whose API answers with `sentry`. Returns the Sentry requests. */
+function stubLiveCrash(sentry: (path: string, runId: string) => Response) {
+  vi.spyOn(console, "warn").mockImplementation(() => {});
+  vi.stubEnv("DEMO_TARGET_URL", "https://demo.test");
+  const sentryUrls: string[] = [];
+  let runId = "";
+  vi.stubGlobal("fetch", async (input: string | URL, init?: RequestInit) => {
+    const url = new URL(input);
+    if (url.hostname === "demo.test") {
+      runId = JSON.parse(String(init?.body)).runId;
+      return new Response("{}", { status: 500 });
+    }
+    sentryUrls.push(url.href);
+    return sentry(url.pathname, runId);
+  });
+  return sentryUrls;
+}
+
+const sentryStep = (run: Awaited<ReturnType<typeof trigger>>["run"]) =>
+  run.updates.find(({ step }) => step === "sentry_caught")!;
+
+test("a live crash found in Sentry makes that step live, with the real details", async () => {
+  vi.stubEnv("SENTRY_AUTH_TOKEN", SENTRY_TOKEN);
+  stubLiveCrash((path, runId) =>
+    path.endsWith("/events/latest/")
+      ? Response.json({
+          eventID: "abc123",
+          fingerprints: [fingerprintHash(["demo", runId])],
+          metadata: { type: "TypeError", value: "boom" },
+        })
+      : Response.json([
+          { id: "7", shortId: "CRASHTRAIL-DEMO-7", permalink: "https://charancodes.sentry.io/issues/7/" },
+        ]),
+  );
+  const { run } = await trigger(setup(), "vip-coupon");
+  expect(sentryStep(run)).toMatchObject({
+    source: "live",
+    detail: "Sentry recorded this run's crash as CRASHTRAIL-DEMO-7. TypeError: boom",
+  });
+  expect(run).toMatchObject({
+    status: "completed",
+    sentryIssueId: "CRASHTRAIL-DEMO-7",
+    sentryEventId: "abc123",
+    sentryIssueUrl: "https://charancodes.sentry.io/issues/7/",
+  });
+  expect(JSON.stringify(run)).not.toContain(SENTRY_TOKEN);
+});
+
+test.each([
+  ["there is no token", "", () => Response.json([]), "Simulated: no Sentry token on the server."],
+  ["Sentry never shows the event", SENTRY_TOKEN, () => Response.json([]), "Simulated: Sentry didn't show this run's event yet."],
+  [
+    "the Sentry API fails",
+    SENTRY_TOKEN,
+    () => new Response(SENTRY_TOKEN, { status: 401 }),
+    "Simulated: the Sentry API returned HTTP 401.",
+  ],
+])("a live crash keeps a simulated Sentry step when %s", async (_, token, sentry, reason) => {
+  vi.stubEnv("SENTRY_AUTH_TOKEN", token);
+  const sentryUrls = stubLiveCrash(sentry);
+  const { run } = await trigger(setup(), "vip-coupon");
+  expect(run).toMatchObject({ mode: "live", status: "completed" });
+  expect(sentryStep(run).source).toBe("simulated");
+  expect(sentryStep(run).detail).toContain(reason);
+  expect(sentryStep(run).detail).toContain(`["demo", "${run.runId}"]`);
+  expect(run).not.toHaveProperty("sentryIssueId");
+  expect(run).not.toHaveProperty("sentryEventId");
+  expect(sentryUrls.length > 0).toBe(token !== "");
+  expect(JSON.stringify(run)).not.toContain(SENTRY_TOKEN);
+});
+
+test("a simulated crash never asks Sentry", async () => {
+  vi.stubEnv("SENTRY_AUTH_TOKEN", SENTRY_TOKEN);
+  const fetchFn = vi.fn<typeof fetch>();
+  vi.stubGlobal("fetch", fetchFn);
+  const { run } = await trigger(setup(), "vip-coupon");
+  expect(sentryStep(run)).toMatchObject({
+    source: "simulated",
+    detail: "Simulated: the crash wasn't live, so Sentry wasn't checked.",
+  });
+  expect(fetchFn).not.toHaveBeenCalled();
 });
 
 test("an unreachable demo target and failing AI services still finish the run", async () => {

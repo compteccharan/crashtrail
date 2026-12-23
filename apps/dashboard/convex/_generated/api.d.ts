@@ -11,9 +11,11 @@
 import type * as incidents from "../incidents.js";
 import type * as lib_ai from "../lib/ai.js";
 import type * as lib_demoTarget from "../lib/demoTarget.js";
+import type * as lib_md5 from "../lib/md5.js";
 import type * as lib_prompts from "../lib/prompts.js";
 import type * as lib_scenarios from "../lib/scenarios.js";
 import type * as lib_seedData from "../lib/seedData.js";
+import type * as lib_sentry from "../lib/sentry.js";
 import type * as lib_steps from "../lib/steps.js";
 import type * as patterns from "../patterns.js";
 import type * as playground from "../playground.js";
@@ -29,9 +31,11 @@ declare const fullApi: ApiFromModules<{
   incidents: typeof incidents;
   "lib/ai": typeof lib_ai;
   "lib/demoTarget": typeof lib_demoTarget;
+  "lib/md5": typeof lib_md5;
   "lib/prompts": typeof lib_prompts;
   "lib/scenarios": typeof lib_scenarios;
   "lib/seedData": typeof lib_seedData;
+  "lib/sentry": typeof lib_sentry;
   "lib/steps": typeof lib_steps;
   patterns: typeof patterns;
   playground: typeof playground;

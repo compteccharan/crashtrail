@@ -98,6 +98,29 @@ test("a playground run streams from its Convex row", async () => {
   expect(screen.getByText("The demo target crashed with HTTP 500.")).toBeInTheDocument();
 });
 
+test("a run found in Sentry links to its issue and shows the event id", async () => {
+  window.location.hash = "#/playground";
+  convex.trigger.mockResolvedValue({ runId: RUN.runId });
+  const sentryIssueUrl = "https://charancodes.sentry.io/issues/7/";
+  convex.results = {
+    run: {
+      ...RUN,
+      currentStep: "blamed",
+      sentryIssueId: "CRASHTRAIL-DEMO-7",
+      sentryEventId: "abc123",
+      sentryIssueUrl,
+      updates: [
+        { step: "triggered", at: 1, source: "live", detail: "Crashed." },
+        { step: "sentry_caught", at: 2, source: "live", detail: "Recorded." },
+      ],
+    },
+  };
+  render(app());
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Trigger Live Crash" })));
+  expect(screen.getByRole("link", { name: /CRASHTRAIL-DEMO-7/ })).toHaveAttribute("href", sentryIssueUrl);
+  expect(screen.getByText("abc123")).toBeInTheDocument();
+});
+
 test("a run that Convex can't start is simulated in the browser, and says so", async () => {
   vi.spyOn(console, "warn").mockImplementation(() => {});
   window.location.hash = "#/playground";

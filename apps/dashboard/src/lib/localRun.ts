@@ -19,7 +19,7 @@ export function startLocalRun(scenario: Scenario, onChange: (run: Run) => void):
       source: "simulated",
       detail: "Simulated in this browser. No request was sent to the demo target.",
     },
-    sentry_caught: { source: "simulated", detail: "Simulated. Nothing was sent to Sentry." },
+    sentry_caught: { source: "simulated", detail: "Simulated: the crash wasn't live, so Sentry wasn't checked." },
     blamed: {
       source: "seeded",
       detail: `${incident.frameFile}:${incident.frameLine} was last changed in ${incident.blamedCommitSha.slice(0, 7)}.`,
