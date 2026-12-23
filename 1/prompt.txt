@@ -1,0 +1,9 @@
+Hey, the Daytona sandbox runner in packages/plugin-core/src/sandbox/daytona.ts doesn't work with the current Daytona API. I checked: GET https://app.daytona.io/api/sandbox with my key returns 200, but the default in the file (https://api.daytona.com, paths like /sandboxes) gets 401. The request shapes in there (/sandboxes, ?wait=running, /processes, toolbox_proxy_url) also look outdated.
+
+What I want:
+1. Please check the current official Daytona API / SDK. The npm package @daytona/sdk 2.18.0 is already downloaded and unpacked at /workspace/crashtrail-notes/daytona-sdk/package, you can read its source to see the real base URL (https://app.daytona.io/api), paths, request and response fields, how to wait for a sandbox to start, and how to run a command through the toolbox.
+2. Fix the adapter properly, not just the URL. Using @daytona/sdk is fine, but packages/plugin-core has to stay standalone: no imports from apps/, and it should still work without any Build Break extras. If adding the SDK pulls in a lot of heavy deps, plain fetch against the current REST API is fine too, your call.
+3. Keep the existing behaviour: clone the repo, check out the culprit commit, run setup, run the command, report exit code and logs, and always delete the sandbox afterwards (also when something fails). Use small default sandbox sizes. Don't leak the API key in errors or logs. Keep DAYTONA_API_URL as an override.
+4. Update the tests for the new request shapes, keep all existing tests green, and update the plugin README if the Daytona notes mention old URLs or env vars.
+
+Don't create any real sandboxes yourself and don't use the key. Run npm test, npm run typecheck and npm run build in packages/plugin-core, and the checks in the other two folders. Don't commit or push. Thanks!
