@@ -1,0 +1,13 @@
+Hey, next thing for the playground: step 2 "Sentry caught it" is always simulated right now, and I'd like it to read the real Sentry event for that run, server-side.
+
+How it works today: a live run sends the run id to the demo target, and the demo target reports the crash to Sentry with fingerprint ["demo", runId], so every run gets its own Sentry issue. The Sentry org is charancodes and the project is crashtrail-demo.
+
+What I want:
+1. In apps/dashboard/convex, after the live crash step, look up that run's Sentry event using a SENTRY_AUTH_TOKEN env var on Convex (read-only token). Also allow SENTRY_ORG and SENTRY_PROJECT env vars, defaulting to charancodes and crashtrail-demo. Please check the current Sentry API docs for the right endpoints, for example searching issues by fingerprint or listing recent project events and matching the fingerprint ["demo", runId]. Sentry can take a few seconds to index an event, so retry a few times with short waits (keep it bounded, like up to ~10 seconds total), and use timeouts.
+2. If the event is found, mark the step as live and put the real details in it: issue short id, event id, error type and message, and a link to the issue. If you can, store the event id / issue id on the run.
+3. Fallback, labelled honestly: if there's no token, the crash wasn't live, Sentry doesn't show the event in time, or the API errors, keep the current simulated text but make it clear it's not checked in Sentry and why (for example "Simulated: no Sentry token on the server" or "Simulated: Sentry didn't show this run's event yet"). Never label a fallback as live.
+4. Never log or return the token. Don't put it in any response.
+5. Tests with mocked fetch: found event -> live with details, no token -> simulated, not found after retries -> simulated, API error -> simulated, and simulated crash -> no Sentry call. Keep existing tests green.
+6. Update apps/dashboard/README.md and .env.example with the new env var names (names only).
+
+Run npm test, npm run typecheck and npm run build in apps/dashboard, and the checks in the other two folders. Don't deploy, don't set env vars, don't commit or push. Thanks!
