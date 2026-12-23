@@ -4,5 +4,7 @@ coverage/
 .env
 .env.*
 !.env.example
+plugin-key.pem
+*.pem
 *.log
 .DS_Store
