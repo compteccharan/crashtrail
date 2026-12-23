@@ -1,0 +1,19 @@
+hey, the Gemini diagnosis on the playground keeps falling back to the seeded one. in 3 runs today only 1 got Gemini. the convex prod logs show "Gemini summary failed: AbortError" (our own timeout) and earlier "HTTP 503".
+
+I timed real calls to gemini-helium with the same request the code sends (apps/dashboard/convex/lib/ai.ts):
+- successful calls took 1.7s, 3.6s, 6.1s, 7.8s, 8.8s, 9.6s, 12.9s, 13.6s, 14.9s and once 24.8s. so the 10s timeout is just too short for a lot of them
+- some calls got 503 "experiencing high demand"
+- gemini-helium free tier is only 20 requests per day and 5 per minute, and it hit the daily limit, so right now it returns 429 until it resets
+
+can you fix it like this:
+- raise the Gemini timeout to 20s per attempt, since most good calls finished under 15s
+- retry once when the call times out, gets a 429, or gets a 5xx. don't retry other errors like 400 or 403
+- if both helium attempts fail, try one fallback model: gemini-3.5-flash-lite. I checked it with the same key on the free tier and it answered in 1.2s and 5.6s
+- keep a total time limit of about 30s for all the Gemini attempts together, so someone watching the playground isn't stuck waiting. if time runs out, stop
+- if everything fails, keep the seeded diagnosis with its "seeded" label exactly like now
+- log which model answered, and why each attempt failed (status or error name), never the key
+- don't change the Supermemory calls except they can keep the old 10s timeout
+
+add tests for: timeout then success on retry, 503 then success on retry, and both attempts plus the fallback failing (returns null so the seeded one is used). also a test that the fallback model gets used after helium fails twice.
+
+run npm test, npm run typecheck and npm run build in apps/dashboard. don't commit or push, don't touch hackathon.md, and don't deploy anything. thanks!
