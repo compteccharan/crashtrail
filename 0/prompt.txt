@@ -1,0 +1,15 @@
+Hey, I want you to start the demo app for CrashTrail with me. CrashTrail traces Sentry crashes back to the agent session that caused them, and for the demo we need a small realistic service that we can crash on purpose.
+
+Can you scaffold apps/demo-target? A tiny checkout/billing API in Node + TypeScript with Express. Keep it crisp and simple, nothing fancy.
+
+- GET /health returns { ok: true }
+- POST /orders/split-total takes { total, parts } and splits an order total evenly between people (just a normal working endpoint, with tests)
+- wire up @sentry/node: init it before anything else, with the DSN from SENTRY_DSN
+- set the Sentry release from CRASHTRAIL_RELEASE if it's set, otherwise fall back to the current git SHA
+- per-run fingerprinting: when a request sends a runId in the body or an x-crashtrail-run-id header, tag errors from that request with scope.setFingerprint(["demo", runId]). That way every demo click shows up as its own fresh Sentry issue
+- errors should come back as a 500 JSON response and still get reported to Sentry
+- keep the server setup separate from listen() so it's easy to test
+- unit tests (vitest, like plugin-core) for health, split-total, and the fingerprint logic
+- a short README with how to run it and the env vars, plus a .env.example (no real DSN in the repo please)
+
+Please don't add the coupon or invoice endpoints yet, I'll ask for those next. Run npm test, npm run typecheck and the build, and don't commit or push. Thanks!
