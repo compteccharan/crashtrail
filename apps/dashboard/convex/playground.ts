@@ -16,6 +16,8 @@ const RUN_COOLDOWN_MS = 3_000;
 const RUN_WINDOW_MS = 60_000;
 const MAX_RUNS_PER_WINDOW = 10;
 
+const MY_RUNS_LIMIT = 20;
+
 const runResultValidator = v.object(runResultFields);
 type RunResult = Infer<typeof runResultValidator>;
 type StepSource = Infer<typeof stepSourceValidator>;
@@ -39,22 +41,44 @@ export const triggerLiveCrash = action({
 
 export const getRun = query({
   args: { runId: v.string() },
-  handler: async (ctx, { runId }) =>
-    await ctx.db
+  handler: async (ctx, { runId }) => {
+    const run = await ctx.db
       .query("crashRuns")
       .withIndex("by_runId", (q) => q.eq("runId", runId))
-      .unique(),
+      .unique();
+    return run && withoutOwner(run);
+  },
 });
 
 /** The latest runs, newest first. */
 export const listRuns = query({
   args: {},
-  handler: async (ctx) => await ctx.db.query("crashRuns").order("desc").take(8),
+  handler: async (ctx) => (await ctx.db.query("crashRuns").order("desc").take(8)).map(withoutOwner),
+});
+
+/** The caller's own latest runs, newest first. Empty when nobody is signed in. */
+export const myRuns = query({
+  args: {},
+  handler: async (ctx) => {
+    const identity = await ctx.auth.getUserIdentity();
+    if (!identity) {
+      return [];
+    }
+    const runs = await ctx.db
+      .query("crashRuns")
+      .withIndex("by_owner", (q) => q.eq("owner", identity.tokenIdentifier))
+      .order("desc")
+      .take(MY_RUNS_LIMIT);
+    return runs.map(withoutOwner);
+  },
 });
 
 /**
  * Starts the run and returns 0, or returns how many ms to wait if it is throttled. The check and the insert
  * share a transaction, so simultaneous triggers can't both get through.
+ *
+ * The owner comes from the caller's verified token, which Convex passes along when an action runs a mutation.
+ * It is deliberately not an argument.
  */
 export const startRun = internalMutation({
   args: { runId: v.string(), scenario: scenarioValidator, mode: runModeValidator },
@@ -65,8 +89,10 @@ export const startRun = internalMutation({
       return retryAfterMs;
     }
 
+    const identity = await ctx.auth.getUserIdentity();
     await ctx.db.insert("crashRuns", {
       runId,
+      ...(identity && { owner: identity.tokenIdentifier }),
       scenario,
       mode,
       status: "running",
@@ -179,6 +205,11 @@ export const failRun = internalMutation({
     }
   },
 });
+
+/** The run queries are public, so they must not reveal who started a run. */
+function withoutOwner({ owner: _owner, ...run }: Doc<"crashRuns">) {
+  return run;
+}
 
 /** How long until another run may start. `startTimes` are the latest runs, newest first. */
 function throttleMs(startTimes: number[], now: number): number {

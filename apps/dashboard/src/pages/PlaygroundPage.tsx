@@ -2,6 +2,7 @@ import { ArrowRight, Play } from "lucide-react";
 import { useState } from "react";
 import { buildCrashRequest, type Scenario } from "../../convex/lib/scenarios";
 import type { Step } from "../../convex/lib/steps";
+import { useAccount } from "../auth/Account";
 import { StepMarker } from "../components/StepMarker";
 import { Badge, ExternalLink, Fact, Facts, Identifier, PageHeader, type Tone } from "../components/ui";
 import { useDashboard, type Playground } from "../data/DashboardData";
@@ -44,6 +45,7 @@ const SOURCES: Record<RunUpdate["source"], { label: string; tone: Tone }> = {
 
 export function PlaygroundPage() {
   const { connection, playground } = useDashboard();
+  const account = useAccount();
   const [scenario, setScenario] = useState<Scenario>(playground.active?.scenario ?? "vip-coupon");
   const request = buildCrashRequest(scenario, "<runId>");
 
@@ -109,7 +111,28 @@ export function PlaygroundPage() {
             {`POST ${request.path}\n\n${JSON.stringify(request.body, null, 2)}`}
           </pre>
 
-          {playground.recentRuns && <RecentRuns runs={playground.recentRuns} />}
+          {account?.convexAuth === "rejected" && (
+            <p className="mt-8 text-[13px] leading-5 text-warning">
+              You're signed in, but Convex didn't accept the sign-in, so your runs aren't being saved to "My runs".
+            </p>
+          )}
+          {playground.myRuns && (
+            <RunList
+              id="my-runs"
+              title="My runs"
+              empty="No runs yet. Runs you start while signed in show up here."
+              runs={playground.myRuns}
+              activeRunId={playground.active?.runId}
+              onOpen={(run) => {
+                playground.open(run);
+                // The run panel can be off screen, for example below this list on a phone.
+                document.getElementById("run-title")?.scrollIntoView?.({ block: "nearest" });
+              }}
+            />
+          )}
+          {playground.recentRuns && (
+            <RunList id="recent-runs" title="Recent runs" empty="No runs yet." runs={playground.recentRuns} />
+          )}
         </div>
 
         <RunPanel playground={playground} />
@@ -122,14 +145,31 @@ function scenarioTitle(scenario: Scenario): string {
   return SCENARIOS.find(({ id }) => id === scenario)?.title ?? scenario;
 }
 
-function RecentRuns({ runs }: { runs: NonNullable<Playground["recentRuns"]> }) {
+type ListedRun = NonNullable<Playground["recentRuns"]>[number];
+
+function RunList({
+  id,
+  title,
+  empty,
+  runs,
+  activeRunId,
+  onOpen,
+}: {
+  id: string;
+  title: string;
+  empty: string;
+  runs: ListedRun[];
+  activeRunId?: string;
+  /** Makes the runs openable. */
+  onOpen?: (run: ListedRun) => void;
+}) {
   return (
-    <section aria-labelledby="recent-runs" className="mt-8">
-      <h2 id="recent-runs" className="mb-2 font-medium">
-        Recent runs
+    <section aria-labelledby={id} className="mt-8">
+      <h2 id={id} className="mb-2 font-medium">
+        {title}
       </h2>
       {runs.length === 0 ? (
-        <p className="text-[13px] text-muted">No runs yet.</p>
+        <p className="text-[13px] text-muted">{empty}</p>
       ) : (
         <ul className="divide-y divide-line rounded-md border border-line bg-surface">
           {runs.map((run) => {
@@ -137,7 +177,18 @@ function RecentRuns({ runs }: { runs: NonNullable<Playground["recentRuns"]> }) {
             const status = STATUSES[run.status];
             return (
               <li key={run._id} className="px-3 py-2.5 text-[13px]">
-                <p>{scenarioTitle(run.scenario)}</p>
+                {onOpen ? (
+                  <button
+                    type="button"
+                    onClick={() => onOpen(run)}
+                    aria-current={run.runId === activeRunId ? "true" : undefined}
+                    className="text-left underline decoration-line-strong underline-offset-4 hover:decoration-fg aria-[current]:font-medium"
+                  >
+                    {scenarioTitle(run.scenario)}
+                  </button>
+                ) : (
+                  <p>{scenarioTitle(run.scenario)}</p>
+                )}
                 <div className="mt-1.5 flex flex-wrap items-center gap-2">
                   <Badge tone={mode.tone}>{mode.label}</Badge>
                   <Badge tone={status.tone}>{status.label}</Badge>
@@ -165,7 +216,7 @@ function RunPanel({ playground }: { playground: Playground }) {
     <section aria-labelledby="run-title" className="min-w-0">
       <div className="mb-5 border-b border-line pb-4">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-          <h2 id="run-title" className="font-medium">
+          <h2 id="run-title" className="scroll-mt-28 font-medium">
             {title ?? (starting ? "Starting the run" : "No run yet")}
           </h2>
           {mode && <Badge tone={mode.tone}>{mode.label}</Badge>}

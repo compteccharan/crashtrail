@@ -1,7 +1,37 @@
 import { useEffect, useRef, useState } from "react";
+import { useAccount, type Account } from "../auth/Account";
 
-/** A place for WorkOS AuthKit later. Nothing in the dashboard depends on it. */
+const BUTTON =
+  "h-8 rounded-md border border-line-strong px-3 text-[13px] font-medium whitespace-nowrap hover:bg-raised disabled:opacity-60";
+
+/** Optional WorkOS sign-in. Nothing in the dashboard needs it. */
 export function SignInSlot() {
+  const account = useAccount();
+  return account ? <AccountControls account={account} /> : <SignInPlaceholder />;
+}
+
+function AccountControls({ account: { user, loading, signIn, signOut } }: { account: Account }) {
+  if (user) {
+    return (
+      <div role="group" aria-label="Account" className="flex min-w-0 items-center gap-2">
+        <span title={user.email} className="max-w-20 truncate text-[13px] text-muted sm:max-w-40">
+          {user.name}
+        </span>
+        <button type="button" onClick={signOut} className={BUTTON}>
+          Sign out
+        </button>
+      </div>
+    );
+  }
+  return (
+    <button type="button" disabled={loading} onClick={signIn} className={BUTTON}>
+      Sign in <span className="hidden sm:inline">with WorkOS</span>
+    </button>
+  );
+}
+
+/** Shown when sign-in is not configured. */
+function SignInPlaceholder() {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
@@ -36,7 +66,7 @@ export function SignInSlot() {
         type="button"
         aria-expanded={open}
         onClick={() => setOpen(!open)}
-        className="h-8 rounded-md border border-line-strong px-3 text-[13px] font-medium whitespace-nowrap hover:bg-raised"
+        className={BUTTON}
       >
         Sign in<span className="hidden sm:inline"> with WorkOS</span>
       </button>
