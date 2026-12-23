@@ -1,0 +1,9 @@
+Hey, one more for apps/demo-target: can you add POST /invoices/format-customer? It takes an invoice plus the customer and returns a nicely formatted invoice summary, with the invoice date shown in the customer's local time.
+
+Something like { invoice: { id, amount, currency, issuedAt }, customer: { name, email, billingProfile: { timezone } } }, and it returns the customer name, the formatted amount, and the issued date formatted for their timezone (Intl.DateTimeFormat is fine).
+
+Same as the coupon one, I want this to be a second crash for the CrashTrail demo. Guest checkouts don't always have a billing profile, so please leave a realistic slip in where the code just reads customer.billingProfile.timezone without checking, and it blows up with a TypeError when billingProfile is missing or timezone is null. Normal customers with a timezone should work fine.
+
+Add a repro script too (npm run repro:invoice) that sends a guest checkout payload with its own run id, and keep tests to the happy paths. Please don't touch the coupon bug or the Sentry fingerprint setup.
+
+Run npm test, npm run typecheck and the build, and don't commit or push. Thanks!
