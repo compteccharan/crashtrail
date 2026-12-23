@@ -88,6 +88,13 @@ The local runner checks out the blamed commit in an isolated git worktree and co
 
 Daytona picks the install command from the lockfile at the repository root: `pnpm-lock.yaml`, `yarn.lock`, `bun.lock`/`bun.lockb`, then `package-lock.json`/`npm-shrinkwrap.json` (`npm ci`). Without a lockfile it runs `npm install`, and without a root `package.json` it installs nothing. Set `CRASHTRAIL_SETUP_COMMAND` to override this, for example when the package lives in a subdirectory. If setup fails, the run errors and no reproduction is reported.
 
+Daytona configuration:
+
+- `DAYTONA_API_KEY` turns the Daytona runner on. Create the key at [app.daytona.io](https://app.daytona.io).
+- `DAYTONA_API_URL` overrides the API base URL, which defaults to `https://app.daytona.io/api`. The runner uses the API at that address (`/sandbox`), not Daytona's v2 API at `https://api.daytona.com` (`/sandboxes`), so remove that value if your `.env` still has it.
+
+Sandboxes use the `daytona-small` snapshot (1 vCPU, 1 GiB RAM, 3 GiB disk). If a repository needs more, pass `snapshot` to `DaytonaSandboxRunner`, for example `daytona-medium` (2 vCPU, 4 GiB RAM, 8 GiB disk). Each sandbox is also created with a time limit, so Daytona removes it even if the plugin stops before deleting it. Daytona returns a single output stream, so the command's stderr is merged into `stdout`.
+
 Blame runs at the deployed revision, not at whatever the checkout has moved on to:
 
 1. `CRASHTRAIL_DEPLOYED_SHA`, if set to a commit SHA or tag. It applies to every crash, so update it on each deploy.
@@ -112,5 +119,6 @@ When a checkpoint has several sessions, the culprit is the only session whose tr
 - blaming the deployed revision from `CRASHTRAIL_DEPLOYED_SHA` or the Sentry release
 - finding and check payload formatting
 - local and Daytona crash reproduction at the culprit commit
-- Daytona dependency setup and CLI `.env` loading
+- Daytona API requests, sandbox cleanup, secret redaction, and dependency setup
+- CLI `.env` loading
 - `runCrashTrail` wiring, webhook body limits, and CLI pipeline startup
