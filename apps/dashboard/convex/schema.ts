@@ -63,6 +63,10 @@ export const runResultFields = {
   mode: v.optional(runModeValidator),
   httpStatus: v.optional(v.number()),
   fallbackReason: v.optional(fallbackReasonValidator),
+  // Set only when this run's event was found in Sentry.
+  sentryIssueId: v.optional(v.string()),
+  sentryEventId: v.optional(v.string()),
+  sentryIssueUrl: v.optional(v.string()),
   incidentId: v.optional(v.id("incidents")),
   blamedCommitSha: v.optional(v.string()),
   blamedCommitMessage: v.optional(v.string()),

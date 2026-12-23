@@ -23,7 +23,7 @@ const HOME_PAGE = `<!doctype html>
     <li><code>POST /invoices/format-customer</code>: formats an invoice for a customer (crashes on purpose)</li>
   </ul>
   <p>The two crash endpoints are meant to crash: certain requests hit a deliberate bug and return a 500.</p>
-  <p><a href="https://crashtrail.vercel.app">Open the CrashTrail dashboard</a></p>
+  <p><a href="https://crashtrail.charancodes.com">Open the CrashTrail dashboard</a></p>
 </body>
 </html>
 `;

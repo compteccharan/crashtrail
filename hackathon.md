@@ -3,7 +3,7 @@
 - **Project:** CrashTrail
 - **Event:** Build Break
 - **What it does:** Traces a Sentry crash back to the Entire checkpoint and agent session that wrote the broken line, reruns the test command at that commit, and reports the result to Entire.
-- **Live app:** https://crashtrail.vercel.app
+- **Live app:** https://crashtrail.charancodes.com
 - **Repo:** https://github.com/compteccharan/crashtrail
 - **Frontend:** Vercel
 - **Convex deployment:** https://oceanic-echidna-445.convex.cloud
@@ -21,7 +21,7 @@
 - **Daytona:** optional sandbox runner for crash reproduction, used only when `DAYTONA_API_KEY` is set; it has not done a real run yet, and the default is a local git worktree (`packages/plugin-core/src/sandbox/daytona.ts`, `packages/plugin-core/src/sandbox/index.ts`)
 - **Supermemory:** store and recall of crash patterns is wired in, but no key is set on the deployment, so the playground falls back to seeded pattern text (`apps/dashboard/convex/lib/ai.ts`, `apps/dashboard/convex/playground.ts`)
 - **Entire:** the plugin verifies Entire webhooks, reads checkpoints and sessions, and writes findings, checks, and optional Fix Trails; the repo's own agent sessions are also recorded as Entire checkpoints (`packages/plugin-core/src/entire/client.ts`, `packages/plugin-core/src/webhooks/entire.ts`, `.entire/settings.json`)
-- **Sentry:** error capture in the demo target, plus signed webhook intake and stack frame parsing in the plugin; the playground's own Sentry step is always simulated (`apps/demo-target/src/instrument.ts`, `apps/demo-target/src/report-error.ts`, `packages/plugin-core/src/sentry/webhook.ts`)
+- **Sentry:** error capture in the demo target, plus signed webhook intake and stack frame parsing in the plugin; the playground's Sentry step reads a live run's real event, and is labeled simulated when it can't (`apps/demo-target/src/instrument.ts`, `apps/demo-target/src/report-error.ts`, `apps/dashboard/convex/lib/sentry.ts`, `packages/plugin-core/src/sentry/webhook.ts`)
 
 ## Log
 

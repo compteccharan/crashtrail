@@ -4,7 +4,7 @@ CrashTrail takes a Sentry crash and finds the agent session that wrote the broke
 
 ## Live demo
 
-- Dashboard: https://crashtrail.vercel.app
+- Dashboard: https://crashtrail.charancodes.com
 - Demo target API: https://crashtrail-demo-target.vercel.app ([health check](https://crashtrail-demo-target.vercel.app/health))
 
 Open the Playground on the dashboard and hit "Trigger Live Crash" to watch a run go through the pipeline against the deployed demo target.

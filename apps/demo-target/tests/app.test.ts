@@ -18,7 +18,7 @@ describe("GET /", () => {
       "POST /orders/split-total",
       "POST /checkout/apply-coupon",
       "POST /invoices/format-customer",
-      'href="https://crashtrail.vercel.app"',
+      'href="https://crashtrail.charancodes.com"',
     ]) {
       expect(html).toContain(text);
     }
