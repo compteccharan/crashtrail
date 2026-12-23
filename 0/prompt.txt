@@ -1,0 +1,5 @@
+hey, the Trail review on this branch left 1 low finding, can you fix it?
+
+packages/plugin-core/src/attribution/frame-path.ts:27 - resolveFramePath does the suffix match on any leftover path, even a bare filename like index.ts or checkout.ts. so if only one file in the whole repo ends with /index.ts, it blames that one, which is kinda a guess. frames.ts already says a bare basename is too weak to match. so only do the suffix fallback when the frame path has at least one folder in it (has a "/"). if it's just a bare name and it's not an exact match, log it and skip attribution like the other unresolved cases.
+
+please add a test for the bare filename case too, and keep the exact / unique / ambiguous / missing tests passing. run npm test, npm run typecheck and npm run build in packages/plugin-core. don't commit or push. thanks!
