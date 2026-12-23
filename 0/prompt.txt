@@ -1,0 +1,6 @@
+hey, can you do a last docs pass on hackathon.md before we submit? I already started editing it on this branch, please check my changes and clean them up:
+- I added workos to the Partner stack and a WorkOS line under Partner evidence, since sign-in is live
+- I updated the AI models line for the Gemini retry and fallback from PR #12
+- I added a log entry for PRs #7 to #12
+
+please also set "Last updated" to the current UTC time, keep the log format the same as the other entries, and don't say anything that isn't true right now (for example the plugin runs on my own machine for now, it's not something others can install from Entire yet). only touch hackathon.md. don't commit or push. thanks!
