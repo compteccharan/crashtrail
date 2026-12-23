@@ -38,7 +38,25 @@ curl -X POST localhost:4000/orders/split-total \
 # {"shares":[334,334,333]}
 ```
 
+- `POST /checkout/apply-coupon` applies a `percent` or `flat` coupon to a cart total in cents. `tier` is accepted but doesn't change the discount.
+
+```bash
+curl -X POST localhost:4000/checkout/apply-coupon \
+  -H 'content-type: application/json' \
+  -d '{"cartTotal": 10000, "coupon": {"code": "SAVE20", "discount": {"type": "percent", "value": 20}}, "tier": "standard"}'
+# {"discountAmount":2000,"finalTotal":8000}
+```
+
 Unexpected errors return a 500 JSON response and are reported to Sentry. Bad requests return a 400 and are not reported.
+
+## Trigger the demo crash
+
+`apply-coupon` has a deliberate bug: it assumes `coupon.discount` is always there, so a coupon without one throws a `TypeError`. Leave it in place for demos. With the server running:
+
+```bash
+npm run repro:coupon             # new run id each time
+npm run repro:coupon -- my-run   # or choose one
+```
 
 ## One Sentry issue per demo run
 

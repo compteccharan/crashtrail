@@ -2,7 +2,7 @@ import * as Sentry from "@sentry/node";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { postJson, startApp } from "./helpers.js";
 
-// No endpoint crashes yet, so break the one real dependency of split-total.
+// split-total doesn't crash on its own, so break its one real dependency.
 vi.mock("../src/split-total.js", () => ({
   splitTotal: () => {
     throw new Error("split failed");

@@ -1,4 +1,5 @@
 import express, { type ErrorRequestHandler, type Express } from "express";
+import { checkout } from "./checkout.js";
 import { orders } from "./orders.js";
 import { reportError } from "./report-error.js";
 
@@ -10,6 +11,7 @@ export function createApp(): Express {
     res.json({ ok: true });
   });
   app.use("/orders", orders);
+  app.use("/checkout", checkout);
 
   app.use(handleError);
   return app;
