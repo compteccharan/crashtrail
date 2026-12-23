@@ -14,17 +14,12 @@ const REQUEST = {
 };
 
 describe("DaytonaSandboxRunner", () => {
-  let stopClock: () => void;
-
   beforeEach(() => {
-    // Polling and delete retries sleep, so run the clock at one second per real millisecond.
+    // Fake time only moves when a test wraps the call in `settle`.
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
-    const clock = setInterval(() => vi.advanceTimersByTime(1000), 1);
-    stopClock = () => clearInterval(clock);
   });
 
   afterEach(() => {
-    stopClock();
     vi.useRealTimers();
     vi.unstubAllEnvs();
     vi.restoreAllMocks();
@@ -102,7 +97,7 @@ describe("DaytonaSandboxRunner", () => {
       create: () => sandboxResponse({ state: "creating" }),
       get: () => sandboxResponse({ state: states.shift() }),
     });
-    await runner(daytona).reproduce(REQUEST);
+    await settle(runner(daytona).reproduce(REQUEST));
     expect(daytona.polls()).toBe(3);
     expect(daytona.execs).toHaveLength(3);
   });
@@ -119,7 +114,7 @@ describe("DaytonaSandboxRunner", () => {
       create: () => sandboxResponse({ state: "creating" }),
       get: () => sandboxResponse({ state, errorReason: "no capacity" }),
     });
-    await expect(runner(daytona).reproduce(REQUEST)).rejects.toThrow(`sbx_1 is ${state}: no capacity`);
+    await expect(settle(runner(daytona).reproduce(REQUEST))).rejects.toThrow(`sbx_1 is ${state}: no capacity`);
     expect(daytona.deletes()).toBe(1);
   });
 
@@ -128,7 +123,7 @@ describe("DaytonaSandboxRunner", () => {
       create: () => sandboxResponse({ state: "creating" }),
       get: () => sandboxResponse({ state: "starting" }),
     });
-    await expect(runner(daytona).reproduce(REQUEST)).rejects.toThrow(/did not start within 60s \(state: starting\)/);
+    await expect(settle(runner(daytona).reproduce(REQUEST))).rejects.toThrow(/did not start within 60s \(state: starting\)/);
     expect(daytona.deletes()).toBe(1);
   });
 
@@ -139,7 +134,7 @@ describe("DaytonaSandboxRunner", () => {
         throw new Error("network down");
       },
     });
-    await expect(runner(daytona).reproduce(REQUEST)).rejects.toThrow(/network down/);
+    await expect(settle(runner(daytona).reproduce(REQUEST))).rejects.toThrow(/network down/);
     expect(daytona.deletes()).toBe(1);
   });
 
@@ -175,7 +170,7 @@ describe("DaytonaSandboxRunner", () => {
     const daytona = fakeDaytona({
       remove: () => (conflicts-- > 0 ? new Response("busy", { status: 409 }) : sandboxResponse({ state: "destroying" })),
     });
-    await runner(daytona).reproduce(REQUEST);
+    await settle(runner(daytona).reproduce(REQUEST));
     expect(daytona.deletes()).toBe(6);
   });
 
@@ -193,7 +188,7 @@ describe("DaytonaSandboxRunner", () => {
             init?.signal?.addEventListener("abort", () => reject(init.signal?.reason as Error));
           })
         : daytona.fetch(input, init);
-    await expect(runner(daytona, { fetch: hanging }).reproduce(REQUEST)).rejects.toThrow("no response after 130000ms");
+    await expect(settle(runner(daytona, { fetch: hanging }).reproduce(REQUEST))).rejects.toThrow("no response after 130000ms");
     expect(daytona.deletes()).toBe(1);
   });
 
@@ -213,7 +208,7 @@ describe("DaytonaSandboxRunner", () => {
   it("warns, without hiding the result, when the sandbox cannot be deleted", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     const daytona = fakeDaytona({ remove: () => Response.json({ message: `bad ${API_KEY}` }, { status: 500 }) });
-    const result = await runner(daytona).reproduce(REQUEST);
+    const result = await settle(runner(daytona).reproduce(REQUEST));
     expect(result.exitCode).toBe(0);
     expect(daytona.deletes()).toBe(10);
     expect(warn).toHaveBeenCalledOnce();
@@ -262,6 +257,19 @@ describe("DaytonaSandboxRunner", () => {
 
 function runner(daytona: ReturnType<typeof fakeDaytona>, options: DaytonaSandboxRunnerOptions = {}) {
   return new DaytonaSandboxRunner({ apiKey: API_KEY, apiUrl: FAKE_API_URL, fetch: daytona.fetch, ...options });
+}
+
+/** Jumps fake time from one pending timer to the next until `promise` settles, however long its other async work takes. */
+async function settle<T>(promise: Promise<T>): Promise<T> {
+  let settled = false;
+  const markSettled = () => {
+    settled = true;
+  };
+  promise.then(markSettled, markSettled);
+  while (!settled) {
+    await vi.advanceTimersToNextTimerAsync();
+  }
+  return promise;
 }
 
 /** Succeeds for clone and setup, and answers the repro command with `repro`. */
