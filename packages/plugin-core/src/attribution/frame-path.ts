@@ -12,7 +12,8 @@ export class UnresolvedFramePathError extends Error {
 
 /**
  * Finds the frame's file in `files`, the deployed revision's file list. Builds run from a workspace
- * report paths relative to it, so a path that does not exist may be the end of exactly one that does.
+ * report paths relative to it, so a path that does not exist may be the end of exactly one that does,
+ * provided it includes at least one folder.
  */
 export function resolveFramePath(
   frame: StackFrame,
@@ -23,6 +24,12 @@ export function resolveFramePath(
   const path = repoRelativePath(frame, repoRootHints, (candidate) => files.has(candidate));
   if (files.has(path)) {
     return path;
+  }
+  // As in frames.ts, a bare basename is too weak to match, even when only one file has that name.
+  if (!path.includes("/")) {
+    throw new UnresolvedFramePathError(
+      `no file at ${revision} is exactly frame path ${JSON.stringify(path)}, which has no folder to match by`,
+    );
   }
   const matches = [...files].filter((file) => file.endsWith(`/${path}`)).sort();
   const [match] = matches;

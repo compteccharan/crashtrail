@@ -230,6 +230,22 @@ describe("resolving the frame path at the deployed revision", () => {
     await expect(attempt).rejects.toThrow(/2 files.*apps\/demo-target\/src\/checkout\.ts.*apps\/web\/src\/checkout\.ts/);
   });
 
+  it.each(["checkout.ts", "./checkout.ts", "/app/checkout.ts"])(
+    "does not guess from the bare filename in %s, even when only one file has that name",
+    async (filename) => {
+      const repo = repoWith(NESTED);
+      const attempt = attribute(repo, crashFor(repo, repo.deployed, filename));
+      await expect(attempt).rejects.toBeInstanceOf(UnresolvedFramePathError);
+      await expect(attempt).rejects.toThrow(/"checkout\.ts".*no folder/);
+    },
+  );
+
+  it("still matches a bare filename exactly at the repository root", async () => {
+    const repo = repoWith("checkout.ts", NESTED);
+    const attribution = await attribute(repo, crashFor(repo, repo.deployed, "checkout.ts"));
+    expect(attribution.filePath).toBe("checkout.ts");
+  });
+
   it("does not match a partial folder name", async () => {
     const repo = repoWith("apps/demo-target/mysrc/checkout.ts");
     const attempt = attribute(repo, crashFor(repo, repo.deployed, "src/checkout.ts"));
