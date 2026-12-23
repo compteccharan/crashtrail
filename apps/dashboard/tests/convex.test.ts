@@ -23,6 +23,9 @@ afterEach(() => {
 async function trigger(t: ReturnType<typeof setup>, scenario: "vip-coupon" | "guest-invoice") {
   vi.useFakeTimers();
   const { runId } = await t.action(api.playground.triggerLiveCrash, { scenario });
+  if (runId === null) {
+    throw new Error("The run was throttled");
+  }
   const started = await t.query(api.playground.getRun, { runId });
   // Keeps firing timers while it waits. The pipeline can set its first one late, after a slow import.
   await t.finishAllScheduledFunctions(vi.runAllTimers);
@@ -131,6 +134,43 @@ test("a run finishes without seeded incidents and invents nothing", async () => 
   expect(run.status).toBe("completed");
   expect(run).not.toHaveProperty("blamedCommitSha");
   expect(run).not.toHaveProperty("checkpointId");
+});
+
+test("a second run within 3 seconds is throttled, whatever the scenario", async () => {
+  vi.useFakeTimers();
+  const t = setup();
+  const first = await t.action(api.playground.triggerLiveCrash, { scenario: "vip-coupon" });
+  expect(first.runId).toEqual(expect.any(String));
+
+  vi.setSystemTime(Date.now() + 1000);
+  const second = await t.action(api.playground.triggerLiveCrash, { scenario: "guest-invoice" });
+  expect(second.runId).toBeNull();
+  const { retryAfterMs } = second as { retryAfterMs: number };
+  expect(retryAfterMs).toBeGreaterThan(1900);
+  expect(retryAfterMs).toBeLessThanOrEqual(2001);
+  expect(await t.query(api.playground.listRuns, {})).toHaveLength(1);
+  expect(await t.run((ctx) => ctx.db.system.query("_scheduled_functions").collect())).toHaveLength(1);
+
+  vi.setSystemTime(Date.now() + 2100);
+  const third = await t.action(api.playground.triggerLiveCrash, { scenario: "guest-invoice" });
+  expect(third.runId).toEqual(expect.any(String));
+  await t.finishAllScheduledFunctions(vi.runAllTimers);
+});
+
+test("at most 10 runs start per minute", async () => {
+  vi.useFakeTimers();
+  const t = setup();
+  const start = Date.now();
+  const triggerAt = async (ms: number) => {
+    vi.setSystemTime(start + ms);
+    return await t.action(api.playground.triggerLiveCrash, { scenario: "vip-coupon" });
+  };
+  for (let run = 0; run < 10; run++) {
+    expect((await triggerAt(run * 4000)).runId).not.toBeNull();
+  }
+  expect((await triggerAt(45_000)).runId).toBeNull();
+  expect((await triggerAt(61_000)).runId).not.toBeNull(); // The first run is over a minute old.
+  await t.finishAllScheduledFunctions(vi.runAllTimers);
 });
 
 test("a step that is not current is ignored", async () => {

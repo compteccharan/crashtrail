@@ -25,6 +25,9 @@ test.each(["vip-coupon", "guest-invoice"] as const)(
     const t = convexTest(schema, modules);
     await t.mutation(internal.seed.seed, {});
     const { runId } = await t.action(api.playground.triggerLiveCrash, { scenario });
+    if (runId === null) {
+      throw new Error("The run was throttled");
+    }
     // Keeps firing timers while it waits. The pipeline can set its first one late, after a slow import.
     await t.finishAllScheduledFunctions(vi.runAllTimers);
     const remote = (await t.query(api.playground.getRun, { runId }))!;

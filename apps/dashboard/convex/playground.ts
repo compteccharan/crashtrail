@@ -11,21 +11,29 @@ import { runModeValidator, runResultFields, stepSourceValidator } from "./schema
 /** Pause between steps, so people can follow along. */
 const STEP_DELAY_MS = 900;
 
+/** Limits on starting runs, shared by everyone. `triggerLiveCrash` is public, and each run costs API quota. */
+const RUN_COOLDOWN_MS = 3_000;
+const RUN_WINDOW_MS = 60_000;
+const MAX_RUNS_PER_WINDOW = 10;
+
 const runResultValidator = v.object(runResultFields);
 type RunResult = Infer<typeof runResultValidator>;
 type StepSource = Infer<typeof stepSourceValidator>;
 
+/** No `runId` means the run was throttled and nothing started. */
+export type TriggerResult = { runId: string } | { runId: null; retryAfterMs: number };
+
 /**
  * Starts a playground run and returns its id right away. The steps run in the background:
- * subscribe to `getRun` to watch them.
+ * subscribe to `getRun` to watch them. Starts nothing when runs are coming in too fast.
  */
 export const triggerLiveCrash = action({
   args: { scenario: scenarioValidator },
-  handler: async (ctx, { scenario }): Promise<{ runId: string }> => {
+  handler: async (ctx, { scenario }): Promise<TriggerResult> => {
     const runId = `${scenario}-${crypto.randomUUID()}`;
     const mode = process.env.DEMO_TARGET_URL?.trim() ? "live" : "simulated";
-    await ctx.runMutation(internal.playground.startRun, { runId, scenario, mode });
-    return { runId };
+    const retryAfterMs = await ctx.runMutation(internal.playground.startRun, { runId, scenario, mode });
+    return retryAfterMs > 0 ? { runId: null, retryAfterMs } : { runId };
   },
 });
 
@@ -41,12 +49,22 @@ export const getRun = query({
 /** The latest runs, newest first. */
 export const listRuns = query({
   args: {},
-  handler: async (ctx) => await ctx.db.query("crashRuns").order("desc").take(20),
+  handler: async (ctx) => await ctx.db.query("crashRuns").order("desc").take(8),
 });
 
+/**
+ * Starts the run and returns 0, or returns how many ms to wait if it is throttled. The check and the insert
+ * share a transaction, so simultaneous triggers can't both get through.
+ */
 export const startRun = internalMutation({
   args: { runId: v.string(), scenario: scenarioValidator, mode: runModeValidator },
-  handler: async (ctx, { runId, scenario, mode }) => {
+  handler: async (ctx, { runId, scenario, mode }): Promise<number> => {
+    const latest = await ctx.db.query("crashRuns").order("desc").take(MAX_RUNS_PER_WINDOW);
+    const retryAfterMs = throttleMs(latest.map((run) => run._creationTime), Date.now());
+    if (retryAfterMs > 0) {
+      return retryAfterMs;
+    }
+
     await ctx.db.insert("crashRuns", {
       runId,
       scenario,
@@ -56,6 +74,7 @@ export const startRun = internalMutation({
       updates: [],
     });
     await ctx.scheduler.runAfter(0, internal.playground.runPipeline, { runId, scenario });
+    return 0;
   },
 });
 
@@ -160,6 +179,13 @@ export const failRun = internalMutation({
     }
   },
 });
+
+/** How long until another run may start. `startTimes` are the latest runs, newest first. */
+function throttleMs(startTimes: number[], now: number): number {
+  const newest = startTimes[0] ?? -Infinity;
+  const oldestInFullWindow = startTimes[MAX_RUNS_PER_WINDOW - 1] ?? -Infinity;
+  return Math.max(0, newest + RUN_COOLDOWN_MS - now, oldestInFullWindow + RUN_WINDOW_MS - now);
+}
 
 /** Uses Gemini and Supermemory when their keys are set, and the seeded diagnosis and pattern otherwise. */
 async function analyze(ctx: ActionCtx, incident: Doc<"incidents">): Promise<RunResult> {

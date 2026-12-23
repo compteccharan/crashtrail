@@ -28,6 +28,14 @@ const MODES: Record<ReturnType<typeof runMode>, { label: string; tone: Tone }> =
   simulated: { label: "Simulated run", tone: "warning" },
 };
 
+const STATUSES: Record<Run["status"], { label: string; tone: Tone }> = {
+  running: { label: "Running", tone: "neutral" },
+  completed: { label: "Completed", tone: "success" },
+  failed: { label: "Failed", tone: "danger" },
+};
+
+const RUN_TIME = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
+
 const SOURCES: Record<RunUpdate["source"], { label: string; tone: Tone }> = {
   live: { label: "live", tone: "success" },
   seeded: { label: "seeded", tone: "neutral" },
@@ -100,6 +108,8 @@ export function PlaygroundPage() {
           >
             {`POST ${request.path}\n\n${JSON.stringify(request.body, null, 2)}`}
           </pre>
+
+          {playground.recentRuns && <RecentRuns runs={playground.recentRuns} />}
         </div>
 
         <RunPanel playground={playground} />
@@ -108,12 +118,48 @@ export function PlaygroundPage() {
   );
 }
 
+function scenarioTitle(scenario: Scenario): string {
+  return SCENARIOS.find(({ id }) => id === scenario)?.title ?? scenario;
+}
+
+function RecentRuns({ runs }: { runs: NonNullable<Playground["recentRuns"]> }) {
+  return (
+    <section aria-labelledby="recent-runs" className="mt-8">
+      <h2 id="recent-runs" className="mb-2 font-medium">
+        Recent runs
+      </h2>
+      {runs.length === 0 ? (
+        <p className="text-[13px] text-muted">No runs yet.</p>
+      ) : (
+        <ul className="divide-y divide-line rounded-md border border-line bg-surface">
+          {runs.map((run) => {
+            const mode = MODES[runMode(run)];
+            const status = STATUSES[run.status];
+            return (
+              <li key={run._id} className="px-3 py-2.5 text-[13px]">
+                <p>{scenarioTitle(run.scenario)}</p>
+                <div className="mt-1.5 flex flex-wrap items-center gap-2">
+                  <Badge tone={mode.tone}>{mode.label}</Badge>
+                  <Badge tone={status.tone}>{status.label}</Badge>
+                  <time dateTime={new Date(run._creationTime).toISOString()} className="ml-auto text-xs text-faint">
+                    {RUN_TIME.format(run._creationTime)}
+                  </time>
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </section>
+  );
+}
+
 function RunPanel({ playground }: { playground: Playground }) {
   const { active, starting, notice } = playground;
   const run = active?.run;
   const steps = runSteps(run);
   const mode = run && MODES[runMode(run)];
-  const title = SCENARIOS.find(({ id }) => id === active?.scenario)?.title;
+  const title = active && scenarioTitle(active.scenario);
 
   return (
     <section aria-labelledby="run-title" className="min-w-0">

@@ -77,6 +77,16 @@ npm run repro:invoice -- my-run   # or choose one
 
 Send a `runId` in the JSON body or an `x-crashtrail-run-id` header. Errors from that request get the fingerprint `["demo", runId]`, so each new run id creates a new Sentry issue. If both are sent, the body wins.
 
+## Deploy to Vercel
+
+Import the repo and set **Root Directory** to `apps/demo-target`. `vercel.json` handles the rest: every route goes to one function, `api/index.ts`, which serves the same app as `npm start`.
+
+Set `SENTRY_DSN` in the project's environment variables. `CRASHTRAIL_RELEASE` is optional: without it, Sentry uses the commit Vercel deployed. If you do set it, update it on every deploy, or CrashTrail will blame the wrong revision.
+
+To use it for live playground runs, set `DEMO_TARGET_URL` in the [dashboard](../dashboard) to the production URL. Deployment Protection must be off for that URL, or requests get a login page instead of a crash.
+
+Vercel requires a non-empty output directory, which is why `public/robots.txt` exists.
+
 ## Checks
 
 ```bash

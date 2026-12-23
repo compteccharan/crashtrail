@@ -5,6 +5,7 @@ import { api } from "../../convex/_generated/api";
 import type { Doc } from "../../convex/_generated/dataModel";
 import type { Scenario } from "../../convex/lib/scenarios";
 import { SEED_INCIDENTS } from "../../convex/lib/seedData";
+import type { TriggerResult } from "../../convex/playground";
 import type { ConvexSetup } from "../lib/convexClient";
 import { startLocalRun } from "../lib/localRun";
 import type { Run } from "../lib/run";
@@ -27,6 +28,8 @@ export type Playground = {
   active: { scenario: Scenario; origin: "convex" | "local"; runId?: string; run?: Run } | null;
   starting: boolean;
   notice: string | null;
+  /** The latest runs by anyone, newest first. `null` when Convex has not provided them. */
+  recentRuns: Doc<"crashRuns">[] | null;
   trigger: (scenario: Scenario) => Promise<void>;
 };
 
@@ -71,7 +74,7 @@ function BundledProvider({ reason, children }: { reason: "not_configured" | "inv
         connection: reason,
         incidents: BUNDLED_INCIDENTS,
         incidentSource: reason,
-        playground: { ...state, trigger },
+        playground: { ...state, recentRuns: null, trigger },
       }}
     >
       {children}
@@ -97,6 +100,7 @@ function LiveProvider({ children }: { children: ReactNode }) {
   const queries = useMemo<RequestForQueries>(
     () => ({
       incidents: { query: api.incidents.list, args: {} },
+      recentRuns: { query: api.playground.listRuns, args: {} },
       ...(remoteRunId && { run: { query: api.playground.getRun, args: { runId: remoteRunId } } }),
     }),
     [remoteRunId],
@@ -104,6 +108,7 @@ function LiveProvider({ children }: { children: ReactNode }) {
   const results = useQueries(queries);
   const incidents: Incident[] | Error | undefined = results.incidents;
   const run: Run | Error | null | undefined = results.run;
+  const recentRuns: Doc<"crashRuns">[] | Error | undefined = results.recentRuns;
 
   let incidentSource: IncidentSource;
   if (incidents instanceof Error) {
@@ -114,7 +119,11 @@ function LiveProvider({ children }: { children: ReactNode }) {
     incidentSource = connection === "connected" ? "connecting" : connection;
   }
 
-  const playground: Playground = { ...state, trigger };
+  const playground: Playground = {
+    ...state,
+    recentRuns: recentRuns instanceof Error ? null : (recentRuns ?? null),
+    trigger,
+  };
   if (state.active && remoteRunId) {
     if (run instanceof Error) {
       playground.notice = "Convex could not load this run. Trigger another crash to try again.";
@@ -137,11 +146,18 @@ function LiveProvider({ children }: { children: ReactNode }) {
   );
 }
 
-type StartRemote = (args: { scenario: Scenario }) => Promise<{ runId: string }>;
+type StartRemote = (args: { scenario: Scenario }) => Promise<TriggerResult>;
 
-/** Starts runs on Convex when `startRemote` is given, and in the browser otherwise or when that fails. */
+/**
+ * Starts runs on Convex when `startRemote` is given, and in the browser otherwise or when that fails.
+ * A throttled run does not start at all.
+ */
 function useRunController(startRemote: StartRemote | null) {
-  const [state, setState] = useState<Omit<Playground, "trigger">>({ active: null, starting: false, notice: null });
+  const [state, setState] = useState<Omit<Playground, "trigger" | "recentRuns">>({
+    active: null,
+    starting: false,
+    notice: null,
+  });
   const attempt = useRef(0);
   const stopLocalRun = useRef<(() => void) | null>(null);
 
@@ -159,11 +175,18 @@ function useRunController(startRemote: StartRemote | null) {
     let notice: string | null = null;
 
     if (startRemote) {
+      // A throttled trigger puts this run back on screen. A local run can't resume: it was just stopped.
+      const previous = state.active?.origin === "convex" ? state.active : null;
       setState({ active: null, starting: true, notice: null });
       try {
-        const { runId } = await withTimeout(startRemote({ scenario }), TRIGGER_TIMEOUT_MS);
-        if (id === attempt.current) {
-          setState({ active: { scenario, origin: "convex", runId }, starting: false, notice: null });
+        const result = await withTimeout(startRemote({ scenario }), TRIGGER_TIMEOUT_MS);
+        if (id !== attempt.current) {
+          return;
+        }
+        if (result.runId === null) {
+          setState({ active: previous, starting: false, notice: slowDownNotice(result.retryAfterMs) });
+        } else {
+          setState({ active: { scenario, origin: "convex", runId: result.runId }, starting: false, notice: null });
         }
         return;
       } catch (error) {
@@ -181,6 +204,11 @@ function useRunController(startRemote: StartRemote | null) {
   };
 
   return { state, trigger };
+}
+
+function slowDownNotice(retryAfterMs: number): string {
+  const seconds = Math.ceil(retryAfterMs / 1000);
+  return `Slow down a little. Try again in ${seconds} ${seconds === 1 ? "second" : "seconds"}.`;
 }
 
 async function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {

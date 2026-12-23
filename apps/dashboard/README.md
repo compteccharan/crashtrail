@@ -43,6 +43,8 @@ npx convex env set DEMO_TARGET_URL https://your-demo-target.example
 
 In a live run, only the crash itself is live. The Sentry step is always simulated, and the later steps use the seeded incident, apart from the optional Gemini and Supermemory results.
 
+Starting runs is limited for everyone together: one every 3 seconds, and 10 per minute. The limits are at the top of `convex/playground.ts`.
+
 ## Checks
 
 ```bash

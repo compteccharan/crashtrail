@@ -1,7 +1,8 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import type { ConvexReactClient } from "convex/react";
 import { beforeEach, expect, test, vi } from "vitest";
 import { SEED_INCIDENTS } from "../../convex/lib/seedData";
+import type { TriggerResult } from "../../convex/playground";
 import { App } from "../../src/App";
 import { DashboardProvider } from "../../src/data/DashboardData";
 import type { Run } from "../../src/lib/run";
@@ -12,7 +13,7 @@ const convex = vi.hoisted(() => ({
   socket: { isWebSocketConnected: true, hasEverConnected: true, connectionRetries: 0 },
   results: {} as Record<string, unknown>,
   queries: {} as Record<string, { args: unknown }>,
-  trigger: vi.fn<(args: { scenario: string }) => Promise<{ runId: string }>>(),
+  trigger: vi.fn<(args: { scenario: string }) => Promise<TriggerResult>>(),
 }));
 
 vi.mock("convex/react", async (importOriginal) => ({
@@ -114,4 +115,49 @@ test("while Convex is unreachable, a run starts locally without waiting for it",
   await act(async () => fireEvent.click(screen.getByRole("button", { name: "Trigger Live Crash" })));
   expect(convex.trigger).not.toHaveBeenCalled();
   expect(screen.getByText(/^local-vip-coupon-/)).toBeInTheDocument();
+});
+
+test("a throttled run says to slow down, keeps the current run, and is not simulated", async () => {
+  window.location.hash = "#/playground";
+  convex.trigger.mockResolvedValueOnce({ runId: RUN.runId });
+  render(app());
+  const button = screen.getByRole("button", { name: "Trigger Live Crash" });
+  await act(async () => fireEvent.click(button));
+
+  convex.trigger.mockResolvedValueOnce({ runId: null, retryAfterMs: 2100 });
+  await act(async () => fireEvent.click(button));
+  expect(screen.getByRole("alert")).toHaveTextContent("Slow down a little. Try again in 3 seconds.");
+  expect(screen.getByText(RUN.runId)).toBeInTheDocument();
+  expect(screen.queryByText(/^local-/)).not.toBeInTheDocument();
+  expect(button).toBeEnabled();
+});
+
+test("recent runs show each run's scenario, mode, status and time, and update live", () => {
+  window.location.hash = "#/playground";
+  const startedAt = Date.parse("2026-12-23T04:00:00Z");
+  const recent = { ...RUN, _id: "1", _creationTime: startedAt };
+  convex.results = { recentRuns: [] };
+  const { rerender } = render(app());
+  const list = within(screen.getByRole("region", { name: "Recent runs" }));
+  expect(list.getByText("No runs yet.")).toBeInTheDocument();
+
+  convex.results = { recentRuns: [recent] };
+  rerender(app());
+  expect(list.getByText("VIP Coupon Missing Discount")).toBeInTheDocument();
+  expect(list.getByText("Trying live crash")).toBeInTheDocument();
+  expect(list.getByText("Running")).toBeInTheDocument();
+  expect(list.getByRole("time")).toHaveAttribute("datetime", "2026-12-23T04:00:00.000Z");
+
+  convex.results = { recentRuns: [{ ...recent, mode: "simulated", status: "completed" }] };
+  rerender(app());
+  expect(list.getByText("Simulated run")).toBeInTheDocument();
+  expect(list.getByText("Completed")).toBeInTheDocument();
+});
+
+test("a failing recent runs query only hides the list", () => {
+  window.location.hash = "#/playground";
+  convex.results = { recentRuns: new Error("boom") };
+  render(app());
+  expect(screen.queryByRole("region", { name: "Recent runs" })).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Trigger Live Crash" })).toBeEnabled();
 });
