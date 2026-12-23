@@ -8,7 +8,7 @@ This package does not depend on a web dashboard.
 
 1. Sign an Ed25519 plugin JWT and exchange it for an installation token.
 2. Verify Entire EdDSA webhook deliveries for `ref`, `trail_change`, and `trail_change_gates`.
-3. Read Entire commits, checkpoints, sessions, and message-tree transcripts.
+3. Read a commit's Entire checkpoints, their sessions, and message-tree transcripts.
 4. Receive Sentry `error.created` and `issue.created` webhooks, parse stack frames, and map `file:line` through git blame to the Entire commit, checkpoint, culprit prompt, and session transcript.
 5. Reproduce the crash with `LocalSandboxRunner`, or with `DaytonaSandboxRunner` when `DAYTONA_API_KEY` is set.
 6. Write findings (`findings:write`), checks (`checks:write`), and trails (`trails:write`).

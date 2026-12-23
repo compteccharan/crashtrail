@@ -22,15 +22,14 @@ export type CrashTrailResult = {
   trail?: TrailCreateResponse;
 };
 
-export async function runCrashTrail(
-  crash: ParsedCrash,
-  deps: {
-    blame: GitBlame;
-    entire: EntireApiClient;
-    sandbox: SandboxRunner;
-    options: CrashTrailOptions;
-  },
-): Promise<CrashTrailResult> {
+export type CrashTrailDeps = {
+  blame: GitBlame;
+  entire: EntireApiClient;
+  sandbox: SandboxRunner;
+  options: CrashTrailOptions;
+};
+
+export async function runCrashTrail(crash: ParsedCrash, deps: CrashTrailDeps): Promise<CrashTrailResult> {
   const attribution = await attributeCrash(crash, {
     blame: deps.blame,
     entire: deps.entire,

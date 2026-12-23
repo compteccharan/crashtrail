@@ -63,10 +63,6 @@ export class EntireApiClient {
     return primary.api_base_url.replace(/\/+$/, "");
   }
 
-  async getCommit(repoId: string, sha: string): Promise<unknown> {
-    return this.regionGet(repoId, { contents: "read" }, `/api/v1/repos/${encodeURIComponent(repoId)}/commits/${encodeURIComponent(sha)}`);
-  }
-
   async checkpointsForCommit(repoId: string, sha: string): Promise<RepoCheckpoints> {
     return this.regionGet(
       repoId,
@@ -88,14 +84,6 @@ export class EntireApiClient {
       repoId,
       { contents: "read" },
       `/api/v1/repos/${encodeURIComponent(repoId)}/checkpoints/${encodeURIComponent(checkpointId)}/transcript`,
-    );
-  }
-
-  async getSession(repoId: string, sessionId: string): Promise<unknown> {
-    return this.regionGet(
-      repoId,
-      { contents: "read" },
-      `/api/v1/repos/${encodeURIComponent(repoId)}/sessions/${encodeURIComponent(sessionId)}`,
     );
   }
 

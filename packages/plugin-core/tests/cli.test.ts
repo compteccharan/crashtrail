@@ -1,43 +1,131 @@
 import { describe, expect, it } from "vitest";
 import { createCrashTrailRuntime } from "../src/runtime.js";
 import type { PluginConfig } from "../src/config.js";
+import type { ReproduceRequest, SandboxRunner } from "../src/sandbox/types.js";
 import type { ParsedCrash } from "../src/sentry/frames.js";
+import { createGitRepoWithBug, ed25519Pair } from "./helpers.js";
+
+const CORE = "https://core.test";
+const REGION = "https://region.test";
 
 describe("CLI runtime wiring", () => {
-  it("runs the attribution pipeline for a Sentry crash", async () => {
-    const calls: string[] = [];
-    const config: PluginConfig = {
-      slug: "crashtrail",
-      privateKeyPem: "unused-in-this-test",
-      coreUrl: "https://us.auth.entire.io",
-      installationId: "ins_01TEST",
-      repoPath: "/tmp/checkout",
-      repoId: "repo_01TEST",
-      testCommand: "npm test",
-      sentryClientSecret: "sentry-secret",
-      port: 0,
-      branch: "main",
-      openFixTrail: false,
-    };
-
-    const runtime = createCrashTrailRuntime(config, {
-      runCrashTrail: async (crash: ParsedCrash) => {
-        calls.push(crash.eventId ?? "");
-        return {
-          attribution: {} as never,
-          finding: {} as never,
-          check: {} as never,
-        };
+  it("runs the attribution pipeline and reuses the Entire clients across crashes", async () => {
+    const repo = createGitRepoWithBug();
+    const entire = fakeEntire(repo.commitSha, repo.filePath);
+    const reproductions: ReproduceRequest[] = [];
+    const sandbox: SandboxRunner = {
+      async reproduce(request) {
+        reproductions.push(request);
+        return { reproduced: true, exitCode: 1, stdout: "", stderr: "TypeError: boom", runner: "local" };
       },
+    };
+    const runtime = createCrashTrailRuntime(configFor(repo.repoPath), { fetch: entire.fetch, sandbox });
+
+    await runtime.handleSentry(crashAt("evt_1", repo.filePath, repo.line));
+
+    expect(reproductions).toEqual([
+      {
+        command: "npm test",
+        cwd: repo.repoPath,
+        commitSha: repo.commitSha,
+        cloneUrl: "https://git.test/acme/checkout.git",
+        cloneToken: "inst_token",
+      },
+    ]);
+    const checksPath = `POST ${REGION}/api/v1/repos/repo_01TEST/commits/${repo.commitSha}/check-runs`;
+    const checks = () => entire.calls.filter((call) => call.request === checksPath);
+    expect(checks()).toHaveLength(1);
+    expect(checks()[0]?.body).toMatchObject({
+      branch: "main",
+      check_suite: { external_id: "crashtrail-evt_1", conclusion: "failure" },
     });
 
-    await runtime.handleSentry({
-      resource: "error",
-      action: "created",
-      eventId: "evt_cli",
-      frames: [{ filename: "src/checkout.ts", lineno: 6, inApp: true }],
-      raw: {},
-    });
-    expect(calls).toEqual(["evt_cli"]);
+    const coreCalls = () => entire.calls.filter((call) => call.request.includes(CORE)).map((call) => call.request);
+    const afterFirst = coreCalls();
+    expect(afterFirst.filter((request) => request.endsWith("/repositories"))).toHaveLength(1);
+    expect(afterFirst.some((request) => request.endsWith("/access-tokens"))).toBe(true);
+
+    await runtime.handleSentry(crashAt("evt_2", repo.filePath, repo.line));
+
+    expect(checks()).toHaveLength(2);
+    expect(coreCalls()).toEqual(afterFirst);
   });
 });
+
+function configFor(repoPath: string): PluginConfig {
+  return {
+    slug: "crashtrail",
+    privateKeyPem: ed25519Pair().privateKey.export({ type: "pkcs8", format: "pem" }).toString(),
+    coreUrl: CORE,
+    installationId: "ins_01TEST",
+    repoPath,
+    repoId: "repo_01TEST",
+    testCommand: "npm test",
+    sentryClientSecret: "sentry-secret",
+    port: 0,
+    branch: "main",
+    openFixTrail: false,
+  };
+}
+
+function crashAt(eventId: string, filename: string, lineno: number): ParsedCrash {
+  return {
+    resource: "error",
+    action: "created",
+    eventId,
+    exceptionType: "TypeError",
+    exceptionValue: "boom",
+    frames: [{ filename, lineno, inApp: true }],
+    raw: {},
+  };
+}
+
+function fakeEntire(commitSha: string, filePath: string) {
+  const calls: Array<{ request: string; body?: unknown }> = [];
+  const checkpoint = {
+    checkpointId: "cp_1",
+    commitSha,
+    commitMessage: "Add checkout helper",
+    commitSubject: "Add checkout helper",
+    filesTouched: [filePath],
+    sessionCount: 1,
+    sessions: [{ sessionId: "session_1", prompt: "add a checkout helper", agent: "cursor", steps: 1 }],
+  };
+  const message = { id: "m1", role: "user", content: "add a checkout helper", timestamp: "2026-12-23T00:00:00Z" };
+  const installation = `${CORE}/api/v1/plugins/crashtrail/installations/ins_01TEST`;
+  const repoApi = `${REGION}/api/v1/repos/repo_01TEST`;
+  const responses: Record<string, unknown> = {
+    [`GET ${installation}/repositories`]: {
+      repositories: [
+        {
+          id: "repo_01TEST",
+          full_name: "acme/checkout",
+          clone_url: "https://git.test/acme/checkout.git",
+          entire_clone_url: "entire://git.test/acme/checkout",
+          placements: [{ region: "test", role: "processing_primary", api_base_url: REGION }],
+        },
+      ],
+    },
+    [`POST ${installation}/access-tokens`]: {
+      token: "inst_token",
+      username: "x-access-token",
+      expires_at: new Date(Date.now() + 45 * 60_000).toISOString(),
+      permissions: {},
+    },
+    [`GET ${repoApi}/commits/${commitSha}/checkpoints`]: { repo_full_name: "acme/checkout", checkpoints: [checkpoint] },
+    [`GET ${repoApi}/checkpoints/cp_1`]: checkpoint,
+    [`GET ${repoApi}/sessions/session_1/transcript`]: {
+      sessionId: "session_1",
+      sessions: [{ sessionId: "session_1", agent: "cursor", messages: [message] }],
+      session: { agent: "cursor", displayName: "Cursor" },
+    },
+    [`POST ${repoApi}/commits/${commitSha}/check-runs`]: {},
+  };
+  const fetchMock: typeof fetch = async (input, init) => {
+    const request = `${init?.method ?? "GET"} ${String(input)}`;
+    calls.push({ request, ...(typeof init?.body === "string" ? { body: JSON.parse(init.body) } : {}) });
+    const body = responses[request];
+    return new Response(JSON.stringify(body ?? { detail: `unexpected ${request}` }), { status: body ? 200 : 404 });
+  };
+  return { fetch: fetchMock, calls };
+}

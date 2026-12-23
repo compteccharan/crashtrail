@@ -11,8 +11,6 @@ export const PRODUCTION_DELIVERY_ISSUERS = [
   "https://sa-east-1.entire-ci-webhooks.entire.io",
 ] as const;
 
-export const HANDLED_EVENT_GROUPS = ["ref", "trail_change", "trail_change_gates"] as const;
-
 export type EntireEventType =
   | "ref.created"
   | "ref.updated"
@@ -173,14 +171,8 @@ export class EntireWebhookVerifier {
   }
 
   isHandledEvent(type: string): boolean {
-    const group = type.startsWith("trail.change.gates.")
-      ? "trail_change_gates"
-      : type.startsWith("trail.change.")
-        ? "trail_change"
-        : type.startsWith("ref.")
-          ? "ref"
-          : undefined;
-    return group !== undefined && (HANDLED_EVENT_GROUPS as readonly string[]).includes(group);
+    // trail.change. also covers the trail_change_gates group (trail.change.gates.*).
+    return type.startsWith("ref.") || type.startsWith("trail.change.");
   }
 
   private async publicKey(issuer: string, kid: string) {

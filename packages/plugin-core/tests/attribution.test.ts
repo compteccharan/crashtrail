@@ -69,9 +69,6 @@ describe("Sentry stack frame to Entire culprit session attribution", () => {
           ],
         };
       },
-      async getCommit() {
-        return { commit_sha: repo.commitSha };
-      },
       async getCheckpoint() {
         return {
           checkpointId: "01KVBJCWYA4YW6J5M9GP655HZN",
@@ -89,9 +86,6 @@ describe("Sentry stack frame to Entire culprit session attribution", () => {
             },
           ],
         };
-      },
-      async getSession() {
-        return { sessionId: "019edf9f-session" };
       },
       async getCheckpointTranscript() {
         return { sessions: [] };
@@ -151,6 +145,59 @@ describe("Sentry stack frame to Entire culprit session attribution", () => {
     expect(attribution.sessionId).toBe("019edf9f-session");
     expect(attribution.culpritPrompt).toBe("add a checkout helper that averages item totals");
     expect(attribution.transcript.sessions?.[0]?.messages).toHaveLength(2);
+  });
+
+  it("falls back to the culprit session in the checkpoint transcript", async () => {
+    const checkpoint = {
+      checkpointId: "cp_1",
+      commitSha: "a".repeat(40),
+      commitMessage: "Add checkout helper",
+      commitSubject: "Add checkout helper",
+      filesTouched: ["src/checkout.ts"],
+      sessionCount: 2,
+      sessions: [{ sessionId: "culprit", prompt: null, agent: "cursor", steps: 1 }],
+    };
+    const transcriptFor = (sessionId: string, content: string) => ({
+      sessionId,
+      agent: "cursor",
+      messages: [{ id: sessionId, role: "user", content, timestamp: "2026-12-23T00:00:00Z" }],
+    });
+
+    const attribution = await attributeCrash(
+      {
+        resource: "error",
+        action: "created",
+        frames: [{ filename: "src/checkout.ts", lineno: 6, inApp: true }],
+        raw: {},
+      },
+      {
+        blame: {
+          async blame(filePath, line) {
+            return { commitSha: checkpoint.commitSha, filePath, line, content: "" };
+          },
+        },
+        entire: {
+          async checkpointsForCommit() {
+            return { repo_full_name: "acme/checkout", checkpoints: [checkpoint] };
+          },
+          async getCheckpoint() {
+            return checkpoint;
+          },
+          async getSessionTranscript(_repoId, sessionId) {
+            return { sessionId, sessions: [], session: { agent: "cursor", displayName: "Cursor" } };
+          },
+          async getCheckpointTranscript() {
+            return {
+              sessions: [transcriptFor("other", "unrelated prompt"), transcriptFor("culprit", "add a checkout helper")],
+            };
+          },
+        },
+        repoId: "repo_01TEST",
+      },
+    );
+
+    expect(attribution.culpritPrompt).toBe("add a checkout helper");
+    expect(attribution.transcript.sessions?.map((session) => session.sessionId)).toEqual(["culprit"]);
   });
 
   it("returns the original blame path and line after later inserts and a rename", async () => {

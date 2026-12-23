@@ -21,10 +21,8 @@ export type AttributionDeps = {
   entire: Pick<
     EntireApiClient,
     | "checkpointsForCommit"
-    | "getCommit"
     | "getCheckpoint"
     | "getCheckpointTranscript"
-    | "getSession"
     | "getSessionTranscript"
   >;
   repoId: string;
@@ -38,7 +36,6 @@ export async function attributeCrash(crash: ParsedCrash, deps: AttributionDeps):
   }
   const currentPath = repoRelativePath(frame, deps.repoRootHints);
   const blamed = await deps.blame.blame(currentPath, frame.lineno);
-  await deps.entire.getCommit(deps.repoId, blamed.commitSha);
   const checkpoints = await deps.entire.checkpointsForCommit(deps.repoId, blamed.commitSha);
   const listed = pickCheckpoint(checkpoints.checkpoints ?? [], blamed.filePath, currentPath);
   if (!listed) {
@@ -49,17 +46,14 @@ export async function attributeCrash(crash: ParsedCrash, deps: AttributionDeps):
   if (!session?.sessionId) {
     throw new Error(`checkpoint ${checkpoint.checkpointId} has no agent session`);
   }
-  await deps.entire.getSession(deps.repoId, session.sessionId);
   let transcript = await deps.entire.getSessionTranscript(deps.repoId, session.sessionId);
   const sessionMessages = transcript.sessions?.flatMap((entry) => entry.messages ?? []) ?? [];
   if (sessionMessages.length === 0) {
     const checkpointTranscript = await deps.entire.getCheckpointTranscript(deps.repoId, checkpoint.checkpointId);
-    if (checkpointTranscript.sessions?.length) {
-      transcript = {
-        sessionId: session.sessionId,
-        sessions: checkpointTranscript.sessions,
-        session: transcript.session,
-      };
+    // A checkpoint can hold several sessions; only the culprit's may supply the prompt.
+    const sessions = checkpointTranscript.sessions?.filter((entry) => entry.sessionId === session.sessionId) ?? [];
+    if (sessions.length > 0) {
+      transcript = { ...transcript, sessions };
     }
   }
   const culpritPrompt = extractCulpritPrompt(session.prompt, transcript, blamed.filePath, currentPath);

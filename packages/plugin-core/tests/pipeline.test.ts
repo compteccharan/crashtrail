@@ -70,9 +70,6 @@ function entireMock(overrides: Partial<EntireApiClient> = {}): EntireApiClient {
         session: { agent: "cursor", displayName: "Cursor", prompt: "add a checkout helper" },
       };
     },
-    async getCommit() {
-      return { commit_sha: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" };
-    },
     async getCheckpoint() {
       return {
         checkpointId: "01KVBJCWYA4YW6J5M9GP655HZN",
@@ -90,9 +87,6 @@ function entireMock(overrides: Partial<EntireApiClient> = {}): EntireApiClient {
           },
         ],
       };
-    },
-    async getSession() {
-      return { sessionId: "019edf9f-session" };
     },
     async getCheckpointTranscript() {
       return { sessions: [] };

@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { existsSync, lstatSync, mkdtempSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { sandboxEnv } from "./env.js";
@@ -44,7 +44,8 @@ async function addWorktree(repoPath: string, commitSha: string): Promise<string>
   await execFileAsync("git", ["-C", repoPath, "worktree", "add", "--detach", worktree, commitSha], {
     encoding: "utf8",
   });
-  const modules = join(repoPath, "node_modules");
+  // Symlink targets resolve from the link's directory, so a relative repoPath would point back into the worktree.
+  const modules = resolve(repoPath, "node_modules");
   if (existsSync(modules) && !existsSync(join(worktree, "node_modules"))) {
     symlinkSync(modules, join(worktree, "node_modules"), lstatSync(modules).isDirectory() ? "dir" : "file");
   }

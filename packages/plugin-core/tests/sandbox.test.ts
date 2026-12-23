@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -26,6 +26,26 @@ describe("sandbox runners", () => {
     });
     expect(result.runner).toBe("local");
     expect(result.exitCode).toBe(1);
+  });
+
+  it("links installed dependencies when the repo path is '.'", async () => {
+    const repo = createGitRepoWithBug();
+    mkdirSync(join(repo.repoPath, "node_modules", "dep"), { recursive: true });
+    writeFileSync(join(repo.repoPath, "node_modules", "dep", "index.js"), "module.exports = 1;\n");
+
+    const previous = process.cwd();
+    process.chdir(repo.repoPath);
+    try {
+      const result = await new LocalSandboxRunner().reproduce({
+        command: "node -e \"require('dep')\"",
+        cwd: ".",
+        commitSha: repo.commitSha,
+      });
+      expect(result.stderr).toBe("");
+      expect(result.exitCode).toBe(0);
+    } finally {
+      process.chdir(previous);
+    }
   });
 
   it("does not leak plugin secrets into the test command environment", async () => {

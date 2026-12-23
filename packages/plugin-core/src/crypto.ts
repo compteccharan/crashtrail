@@ -13,20 +13,12 @@ export function sha256Base64Url(raw: Buffer | string): string {
   return createHash("sha256").update(raw).digest("base64url");
 }
 
-export function sha256Hex(raw: Buffer | string): string {
-  return createHash("sha256").update(raw).digest("hex");
-}
-
 export function hmacSha256Hex(secret: string, raw: Buffer | string): string {
   return createHmac("sha256", secret).update(raw).digest("hex");
 }
 
 export function parsePemPrivateKey(pem: string): KeyObject {
   return createPrivateKey(pem);
-}
-
-export function parsePemPublicKey(pem: string): KeyObject {
-  return createPublicKey(pem);
 }
 
 export type JwtHeader = {

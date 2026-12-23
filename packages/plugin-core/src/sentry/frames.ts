@@ -1,3 +1,6 @@
+import { statSync } from "node:fs";
+import { join, resolve } from "node:path";
+
 export type StackFrame = {
   filename: string;
   absPath?: string;
@@ -139,8 +142,17 @@ export function pickCulpritFrame(frames: StackFrame[]): StackFrame | undefined {
 
 const CONTAINER_PREFIXES = ["/usr/src/app/", "/usr/app/", "/opt/app/", "/var/task/", "/workspace/", "/app/"];
 
+/**
+ * Map a frame to a path in the repository. Prefer the most specific candidate that exists in a
+ * local checkout, and fall back to path conventions when none does.
+ */
 export function repoRelativePath(frame: StackFrame, repoRootHints: string[] = []): string {
   const candidates = [frame.filename, frame.absPath].filter((value): value is string => Boolean(value));
+  const existing = findInCheckout(candidates.map(normalizeFramePath), repoRootHints);
+  if (existing) {
+    return existing;
+  }
+
   const relative = candidates
     .map((candidate) => normalizeFramePath(candidate))
     .find((path) => path.length > 0 && !path.startsWith("/"));
@@ -162,7 +174,7 @@ export function repoRelativePath(frame: StackFrame, repoRootHints: string[] = []
     }
     if (path.startsWith("/")) {
       const parts = path.split("/").filter(Boolean);
-      const marker = lastRepoMarker(parts);
+      const marker = repoMarker(parts);
       if (marker >= 0) {
         return parts.slice(marker).join("/");
       }
@@ -188,15 +200,40 @@ function stripContainerPrefix(path: string): string {
   return path;
 }
 
-function lastRepoMarker(parts: string[]): number {
-  let marker = -1;
-  for (let i = 0; i < parts.length; i += 1) {
-    const part = parts[i];
-    if (part === "src" || part === "lib" || part === "packages") {
-      marker = i;
-    }
+function findInCheckout(paths: string[], repoRoots: string[]): string | undefined {
+  const roots = repoRoots.map((root) => resolve(root));
+  return paths
+    .flatMap((path) => checkoutCandidates(path, roots))
+    .sort((a, b) => b.split("/").length - a.split("/").length)
+    .find((candidate) => roots.some((root) => isFile(join(root, candidate))));
+}
+
+function checkoutCandidates(path: string, roots: string[]): string[] {
+  const parts = path.split("/").filter((part) => part !== "" && part !== ".");
+  if (parts.length === 0 || parts.includes("..")) {
+    return [];
   }
-  return marker;
+  if (!path.startsWith("/")) {
+    return [parts.join("/")];
+  }
+  // A bare basename such as index.ts is too weak to match unless a known root was stripped.
+  const suffixes = parts.slice(0, -1).map((_, index) => parts.slice(index).join("/"));
+  const stripped = roots
+    .map((root) => root.replace(/\\/g, "/"))
+    .filter((root) => path.startsWith(`${root}/`))
+    .map((root) => path.slice(root.length + 1));
+  const withoutContainer = stripContainerPrefix(path);
+  return [...suffixes, ...stripped, ...(withoutContainer !== path ? [withoutContainer] : [])];
+}
+
+function isFile(path: string): boolean {
+  return statSync(path, { throwIfNoEntry: false })?.isFile() ?? false;
+}
+
+/** The outermost packages directory, otherwise the innermost src or lib. */
+function repoMarker(parts: string[]): number {
+  const packages = parts.indexOf("packages");
+  return packages >= 0 ? packages : Math.max(parts.lastIndexOf("src"), parts.lastIndexOf("lib"));
 }
 
 function stringish(value: unknown): string | undefined {
