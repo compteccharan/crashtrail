@@ -47,15 +47,30 @@ curl -X POST localhost:4000/checkout/apply-coupon \
 # {"discountAmount":2000,"finalTotal":8000}
 ```
 
-Unexpected errors return a 500 JSON response and are reported to Sentry. Bad requests return a 400 and are not reported.
-
-## Trigger the demo crash
-
-`apply-coupon` has a deliberate bug: it assumes `coupon.discount` is always there, so a coupon without one throws a `TypeError`. Leave it in place for demos. With the server running:
+- `POST /invoices/format-customer` formats an invoice summary, with the issue date in the customer's time zone. `amount` is in minor units, such as cents.
 
 ```bash
-npm run repro:coupon             # new run id each time
-npm run repro:coupon -- my-run   # or choose one
+curl -X POST localhost:4000/invoices/format-customer \
+  -H 'content-type: application/json' \
+  -d '{"invoice": {"id": "inv_1", "amount": 129950, "currency": "USD", "issuedAt": "2026-12-23T03:30:00Z"}, "customer": {"name": "Asha Rao", "email": "asha@example.com", "billingProfile": {"timezone": "America/New_York"}}}'
+# {"customerName":"Asha Rao","formattedAmount":"$1,299.50","issuedDate":"December 22, 2026"}
+```
+
+Unexpected errors return a 500 JSON response and are reported to Sentry. Bad requests return a 400 and are not reported.
+
+## Trigger the demo crashes
+
+Two endpoints have deliberate bugs. Leave them in place for demos.
+
+- `apply-coupon` assumes `coupon.discount` is always there, so a coupon without one throws a `TypeError`.
+- `format-customer` assumes `customer.billingProfile.timezone` is always there, so a guest checkout without a billing profile, or with a null time zone, throws a `TypeError`.
+
+With the server running:
+
+```bash
+npm run repro:coupon              # new run id each time
+npm run repro:invoice
+npm run repro:invoice -- my-run   # or choose one
 ```
 
 ## One Sentry issue per demo run
