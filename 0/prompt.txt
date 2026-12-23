@@ -1,0 +1,6 @@
+Hey, Security and Slop are still clean, but Code review found 2 more medium ones:
+
+- git blame --porcelain C-quotes filenames with non-ASCII characters, quotes or tabs, and we keep the quotes and escapes, so the finding location ends up wrong. Please decode Git's quoted pathnames (or run blame with -c core.quotePath=false and handle the quoting properly).
+- With two sessions, if one prompt just says something like "read src/foo.ts", that session wins even if the other session's transcript has the actual edit. For checkpoints with more than one session, please check the transcript edits first, and only fall back to prompt mentions if the edits don't settle it.
+
+Add tests for both (including a non-ASCII filename), run npm test and npm run typecheck, and don't commit or push. Thanks!
