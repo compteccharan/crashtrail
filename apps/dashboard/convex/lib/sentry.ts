@@ -63,8 +63,10 @@ export async function findRunEvent(options: LookupOptions, fetchFn: typeof fetch
   }
   const org = options.org?.trim() || DEFAULT_ORG;
   const project = options.project?.trim() || DEFAULT_PROJECT;
-  const issuesPath = `/organizations/${encodeURIComponent(org)}/issues/`;
-  const newestIssues = `${issuesPath}?${new URLSearchParams({ project, query: "", sort: "new", statsPeriod: "1h", limit: "10" })}`;
+  // Both paths accept slugs. An empty `statsPeriod` leaves out stats; this endpoint rejects most other values.
+  const newestIssues = `/projects/${encodeURIComponent(org)}/${encodeURIComponent(project)}/issues/?${new URLSearchParams({ query: "", sort: "new", statsPeriod: "", limit: "10" })}`;
+  const latestEvent = (issueId: string) =>
+    `/organizations/${encodeURIComponent(org)}/issues/${encodeURIComponent(issueId)}/events/latest/`;
   const hash = fingerprintHash(["demo", options.runId]);
   const deadline = Date.now() + TOTAL_MS;
   const otherRuns = new Set<string>();
@@ -87,7 +89,7 @@ export async function findRunEvent(options: LookupOptions, fetchFn: typeof fetch
       if (isOld || otherRuns.has(issue.id)) {
         continue;
       }
-      const event = (await get(`${issuesPath}${encodeURIComponent(issue.id)}/events/latest/`).catch((error) => {
+      const event = (await get(latestEvent(issue.id)).catch((error) => {
         if (error instanceof HttpError && error.status === 404) {
           return null; // The issue is listed, but its event isn't indexed yet.
         }

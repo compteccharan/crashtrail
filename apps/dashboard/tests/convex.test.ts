@@ -137,7 +137,7 @@ const sentryStep = (run: Awaited<ReturnType<typeof trigger>>["run"]) =>
 
 test("a live crash found in Sentry makes that step live, with the real details", async () => {
   vi.stubEnv("SENTRY_AUTH_TOKEN", SENTRY_TOKEN);
-  stubLiveCrash((path, runId) =>
+  const sentryUrls = stubLiveCrash((path, runId) =>
     path.endsWith("/events/latest/")
       ? Response.json({
           eventID: "abc123",
@@ -149,6 +149,10 @@ test("a live crash found in Sentry makes that step live, with the real details",
         ]),
   );
   const { run } = await trigger(setup(), "vip-coupon");
+  expect(sentryUrls.map((url) => new URL(url).pathname)).toEqual([
+    "/api/0/projects/charancodes/crashtrail-demo/issues/",
+    "/api/0/organizations/charancodes/issues/7/events/latest/",
+  ]);
   expect(sentryStep(run)).toMatchObject({
     source: "live",
     detail: "Sentry recorded this run's crash as CRASHTRAIL-DEMO-7. TypeError: boom",

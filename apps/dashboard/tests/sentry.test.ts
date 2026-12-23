@@ -71,9 +71,9 @@ test("finds the run's event by fingerprint, not just the newest issue", async ()
   });
 
   const [list, ...events] = urls(fetchFn);
-  expect(list!.origin + list!.pathname).toBe("https://sentry.io/api/0/organizations/charancodes/issues/");
-  expect(list!.searchParams.get("project")).toBe("crashtrail-demo");
-  expect(list!.searchParams.get("sort")).toBe("new");
+  expect(list!.origin + list!.pathname).toBe("https://sentry.io/api/0/projects/charancodes/crashtrail-demo/issues/");
+  // This endpoint answers 400 to any statsPeriod but "", "24h" and "14d".
+  expect(Object.fromEntries(list!.searchParams)).toEqual({ query: "", sort: "new", statsPeriod: "", limit: "10" });
   expect(events.map(({ pathname }) => pathname)).toEqual([
     "/api/0/organizations/charancodes/issues/8/events/latest/",
     "/api/0/organizations/charancodes/issues/7/events/latest/",
@@ -87,8 +87,10 @@ test("finds the run's event by fingerprint, not just the newest issue", async ()
 test("uses the configured org and project", async () => {
   const fetchFn = fakeSentry(() => json([issue("7")]), { 7: event(RUN_ID) });
   await find(fetchFn, { org: " acme ", project: "shop" });
-  expect(urls(fetchFn)[0]!.pathname).toBe("/api/0/organizations/acme/issues/");
-  expect(urls(fetchFn)[0]!.searchParams.get("project")).toBe("shop");
+  expect(urls(fetchFn).map(({ pathname }) => pathname)).toEqual([
+    "/api/0/projects/acme/shop/issues/",
+    "/api/0/organizations/acme/issues/7/events/latest/",
+  ]);
 });
 
 test.each([undefined, "", "  "])("asks Sentry nothing when the token is %j", async (token) => {
