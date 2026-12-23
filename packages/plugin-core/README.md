@@ -103,6 +103,8 @@ Blame runs at the deployed revision, not at whatever the checkout has moved on t
 
 Branch names are never accepted, because they move. The commit or tag must exist in the local checkout, so keep it fetched (including tags). The finding and check always name the revision that was blamed.
 
+A build may report paths relative to its own package, such as `src/checkout.ts` for `apps/demo-target/src/checkout.ts`. If the frame path does not exist in the blamed revision, CrashTrail uses the one file there that ends with it on a folder boundary. If no file or several files match, it logs why and skips attribution.
+
 `issue.created` payloads often omit stack frames. Prefer `error.created` when the Sentry plan includes it. If an issue payload has no frames, attribution cannot start until frames are available.
 
 If the test command never returns an exit code (it timed out or was killed), the run is incomplete: the check is `neutral` with the title "Reproduction incomplete", not reproduced and not a success.
