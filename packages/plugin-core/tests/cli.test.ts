@@ -107,7 +107,7 @@ describe("CLI runtime wiring", () => {
       sessionId: "session_1",
       candidateSessionIds: null,
       culpritPrompt: "add a checkout helper",
-      check: { title: "Crash reproduced", summary: expect.stringContaining("Culprit session session_1.") },
+      checkTitle: "Crash reproduced",
       checkConclusion: "failure",
       trail: null,
     });
@@ -179,7 +179,7 @@ function fakeEntire(commitSha: string, filePath: string) {
       permissions: {},
     },
     [`GET ${repoApi}/commits/${commitSha}/checkpoints`]: { repo_full_name: "acme/checkout", checkpoints: [checkpoint] },
-    [`GET ${repoApi}/checkpoints/cp_1`]: checkpoint,
+    [`GET ${repoApi}/checkpoints/cp_1`]: { checkpoint_id: "cp_1", branches: ["main"], checkpoint },
     [`GET ${repoApi}/sessions/session_1/transcript`]: {
       sessionId: "session_1",
       sessions: [{ sessionId: "session_1", agent: "cursor", messages: [message] }],

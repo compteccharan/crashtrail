@@ -55,7 +55,10 @@ export function createCrashTrailRuntime(config: PluginConfig, deps: CrashTrailRu
   return { server, handleSentry, handleEntire };
 }
 
-/** Picks fields explicitly so tokens, transcripts and the raw Sentry payload stay out of the log. */
+/**
+ * Picks fields explicitly so tokens, full transcripts and the raw Sentry payload stay out of the log.
+ * The culprit prompt is logged, once: the check summary repeats it, so only the check title is included.
+ */
 function summarizeResult(crash: ParsedCrash, { attribution, check, trail }: CrashTrailResult) {
   return {
     eventId: crash.eventId,
@@ -66,8 +69,8 @@ function summarizeResult(crash: ParsedCrash, { attribution, check, trail }: Cras
     checkpointId: attribution.checkpoint.checkpointId,
     sessionId: attribution.sessionId ?? null,
     candidateSessionIds: attribution.candidateSessionIds ?? null,
-    culpritPrompt: attribution.culpritPrompt ?? null,
-    check: check.check_runs?.[0]?.output ?? null,
+    culpritPrompt: attribution.culpritPrompt,
+    checkTitle: check.check_runs?.[0]?.output?.title ?? null,
     checkConclusion: check.check_suite.conclusion,
     trail: trail ?? null,
   };
