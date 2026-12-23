@@ -142,6 +142,16 @@ describe("blaming the deployed revision", () => {
     expect(attribution.commitSha).toBe(repo.head);
   });
 
+  it.each([
+    ["drive-letter", "C:\\deploy\\src\\checkout.ts"],
+    ["UNC", "\\\\server\\share\\deploy\\src\\checkout.ts"],
+  ])("attributes a frame with a %s path", async (_label, filename) => {
+    const repo = repoAheadOfDeploy();
+    const attribution = await attribute(repo, crashFor(repo, repo.deployed, filename));
+    expect(attribution.filePath).toBe(repo.filePath);
+    expect(attribution.commitSha).toBe(repo.deployed);
+  });
+
   it("fails instead of blaming HEAD when the file is missing from the deployed revision", async () => {
     const repo = repoAheadOfDeploy();
     writeFileSync(join(repo.repoPath, "src/new.ts"), "1\n2\n3\n4\n5\n6\n");

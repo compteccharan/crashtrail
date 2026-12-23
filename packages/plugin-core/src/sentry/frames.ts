@@ -173,19 +173,20 @@ export function repoRelativePath(
 
   const relative = candidates
     .map((candidate) => normalizeFramePath(candidate))
-    .find((path) => path.length > 0 && !path.startsWith("/"));
+    .find((path) => path.length > 0 && !isAbsolutePath(path));
   if (relative) {
     return relative;
   }
 
   for (const candidate of candidates) {
-    const path = normalizeFramePath(candidate);
+    const fullPath = normalizeFramePath(candidate);
     for (const hint of repoRootHints) {
-      const normalized = hint.replace(/\\/g, "/").replace(/\/+$/, "");
-      if (path.startsWith(`${normalized}/`)) {
-        return path.slice(normalized.length + 1);
+      const normalized = normalizeFramePath(hint).replace(/\/+$/, "");
+      if (fullPath.startsWith(`${normalized}/`)) {
+        return fullPath.slice(normalized.length + 1);
       }
     }
+    const path = stripVolume(fullPath);
     const stripped = stripContainerPrefix(path);
     if (stripped !== path) {
       return stripped;
@@ -205,8 +206,23 @@ export function repoRelativePath(
   return frame.filename;
 }
 
+/** Uses forward slashes throughout. Only UNC paths keep a leading `//`, and drive letters are uppercase. */
 function normalizeFramePath(candidate: string): string {
-  return candidate.replace(/^file:\/\//, "").replace(/\\/g, "/").replace(/^webpack:\/\//, "").replace(/^\.\//, "");
+  return candidate
+    .replace(/^(?:file|webpack):\/\//, "")
+    .replace(/^\/{2,}/, "/")
+    .replace(/\\/g, "/")
+    .replace(/^\.\//, "")
+    .replace(/^\/?([a-z]):\//i, (_match, drive: string) => `${drive.toUpperCase()}:/`);
+}
+
+function isAbsolutePath(path: string): boolean {
+  return stripVolume(path).startsWith("/");
+}
+
+/** Drops a drive letter or UNC server and share, so the rest reads like a Unix absolute path. */
+function stripVolume(path: string): string {
+  return path.replace(/^(?:[A-Z]:|\/\/[^/]+\/[^/]+)(?=\/)/, "");
 }
 
 function stripContainerPrefix(path: string): string {
@@ -230,7 +246,8 @@ function findExisting(
     .find(exists);
 }
 
-function checkoutCandidates(path: string, roots: string[]): string[] {
+function checkoutCandidates(fullPath: string, roots: string[]): string[] {
+  const path = stripVolume(fullPath);
   const parts = path.split("/").filter((part) => part !== "" && part !== ".");
   if (parts.length === 0 || parts.includes("..")) {
     return [];
@@ -241,9 +258,9 @@ function checkoutCandidates(path: string, roots: string[]): string[] {
   // A bare basename such as index.ts is too weak to match unless a known root was stripped.
   const suffixes = parts.slice(0, -1).map((_, index) => parts.slice(index).join("/"));
   const stripped = roots
-    .map((root) => root.replace(/\\/g, "/"))
-    .filter((root) => path.startsWith(`${root}/`))
-    .map((root) => path.slice(root.length + 1));
+    .map(normalizeFramePath)
+    .filter((root) => fullPath.startsWith(`${root}/`))
+    .map((root) => fullPath.slice(root.length + 1));
   const withoutContainer = stripContainerPrefix(path);
   return [...suffixes, ...stripped, ...(withoutContainer !== path ? [withoutContainer] : [])];
 }

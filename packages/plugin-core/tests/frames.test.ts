@@ -67,6 +67,57 @@ describe("repoRelativePath", () => {
       "packages/api/src/x.ts",
     );
   });
+
+  it.each([
+    ["a drive-letter path", "C:\\deploy\\src\\app.ts"],
+    ["a lowercase drive with forward slashes", "c:/deploy/src/app.ts"],
+    ["a file URL with a drive letter", "file:///C:/deploy/src/app.ts"],
+    ["a UNC path", "\\\\server\\share\\deploy\\src\\app.ts"],
+    ["a POSIX path with a doubled leading slash", "//deploy/src/app.ts"],
+  ])("maps %s to the repo path", (_label, filename) => {
+    const checkout = checkoutWith("src/app.ts");
+    expect(repoRelativePath({ filename, lineno: 1, inApp: true }, [checkout])).toBe("src/app.ts");
+    expect(repoRelativePath({ filename, lineno: 1, inApp: true })).toBe("src/app.ts");
+  });
+
+  it.each([
+    ["drive-letter", "D:\\build\\packages\\api\\src\\x.ts"],
+    ["UNC", "\\\\server\\share\\packages\\api\\src\\x.ts"],
+  ])("uses a %s absolute path when the relative filename is not in the checkout", (_label, absPath) => {
+    const checkout = checkoutWith("packages/api/src/x.ts");
+    expect(repoRelativePath({ filename: "src\\x.ts", absPath, lineno: 1, inApp: true }, [checkout])).toBe(
+      "packages/api/src/x.ts",
+    );
+  });
+
+  it.each([
+    ["drive-letter", "C:\\deploy\\lib\\src\\app.ts"],
+    ["UNC", "\\\\server\\share\\lib\\src\\app.ts"],
+  ])("prefers a relative filename over an unmatched %s path", (_label, absPath) => {
+    expect(repoRelativePath({ filename: "web\\app.ts", absPath, lineno: 1, inApp: true })).toBe("web/app.ts");
+  });
+
+  it.each([
+    ["drive-letter", "c:\\deploy\\tools\\run.ts", "C:\\deploy\\"],
+    ["UNC", "\\\\server\\share\\deploy\\tools\\run.ts", "\\\\server\\share\\deploy"],
+  ])("strips a %s checkout root hint", (_label, filename, hint) => {
+    expect(repoRelativePath({ filename, lineno: 1, inApp: true }, [hint])).toBe("tools/run.ts");
+  });
+
+  it.each([
+    ["drive-letter", "C:\\app\\server\\main.ts"],
+    ["UNC", "\\\\host\\share\\app\\server\\main.ts"],
+  ])("strips a container prefix from a %s path", (_label, filename) => {
+    expect(repoRelativePath({ filename, lineno: 1, inApp: true })).toBe("server/main.ts");
+  });
+
+  it.each([
+    ["drive letter", "C:\\main.ts"],
+    ["UNC server and share", "\\\\server\\share\\main.ts"],
+  ])("never treats the %s as repo directories", (_label, filename) => {
+    const checkout = checkoutWith("share/main.ts");
+    expect(repoRelativePath({ filename, lineno: 1, inApp: true }, [checkout])).toBe("main.ts");
+  });
 });
 
 function checkoutWith(...files: string[]): string {
