@@ -1,0 +1,13 @@
+hey, found a bug in the plugin when I sent a real crash from the deployed demo.
+
+so at 8:32 sentry sent the real webhook to the plugin, signatures were fine, but attribution died. the vercel build reports the frame as src/checkout.ts, but in our repo that file is apps/demo-target/src/checkout.ts, so git blame said "no such path src/checkout.ts". the crashes I sent by hand before had the full path so I never saw this.
+
+can you fix it like this:
+- if the exact path from the frame exists at the deployed revision, use that like now
+- if not, look for a file in that revision that ends with the frame path, but only on a folder boundary (so src/checkout.ts matches apps/demo-target/src/checkout.ts, but not like mysrc/checkout.ts)
+- only use it if exactly one file matches. if more than one matches, don't guess, just log it clearly and skip attribution
+- if nothing matches, log that clearly and skip too, instead of letting git blame blow up
+
+also make sure the later steps use the resolved path, like the finding, the check, and anything that looks at the file. and add tests for the exact path, the unique suffix match, the ambiguous case and the missing case.
+
+please run npm test, npm run typecheck and npm run build in packages/plugin-core. don't commit or push, and don't touch hackathon.md. thanks!
