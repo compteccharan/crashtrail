@@ -1,0 +1,7 @@
+Hey, the Trail review on this branch found 3 low findings, can you fix them?
+
+1. packages/plugin-core/tests/cli.test.ts:78-117: the CLI wiring fixture (fakeEntire, checkpoints/cp_1) still returns a bare checkpoint, so the end-to-end test only covers the flat fallback. Please make that fixture return the wrapped shape the real API sends, { checkpoint_id, branches, checkpoint: { ... } }, so the pipeline test runs against the real shape. Check other fixtures that answer GET checkpoints/{id} too, and switch them if it makes sense.
+2. packages/plugin-core/src/runtime.ts:69: culpritPrompt is always a string, so `?? null` can never apply. Please drop the dead `?? null`.
+3. packages/plugin-core/src/runtime.ts:58-73: the summary logs culpritPrompt and also the check run output, whose summary already contains "Prompt: <culpritPrompt>", so the prompt ends up in the log twice, and the doc comment says transcripts stay out of the log. Please only log the check title (not the summary text), and fix the doc comment so it's accurate.
+
+Run npm test, npm run typecheck and npm run build in packages/plugin-core. Don't commit or push. Thanks!
