@@ -10,7 +10,7 @@
 - **Components:** none
 - **Partner stack:** convex, workos, daytona, supermemory, entire, sentry
 - **Convex features:** schema, tables, indexes, queries, mutations, actions, scheduled functions, realtime queries
-- **Auth:** optional WorkOS AuthKit sign-in on the dashboard (PR #6); signed-in users get "My runs", and guests can still use everything (`apps/dashboard/src/auth/Account.tsx`, `apps/dashboard/convex/auth.config.ts`)
+- **Auth:** optional WorkOS AuthKit sign-in on the dashboard (PR #6), see the WorkOS line under Partner evidence
 - **AI models:** gemini-helium, with gemini-3.5-flash-lite as a fallback (writes the playground diagnosis through `apps/dashboard/convex/lib/ai.ts`; the key is set on the production deployment). Since PR #12, each attempt gets up to 20 seconds, a 429 or 5xx retries gemini-helium once before the fallback, a timeout goes straight to the fallback, and all attempts together stop after 30 seconds. If Gemini fails or there is no key, the playground shows the seeded diagnosis, labeled seeded. The 8 latest playground runs, checked on 2026-12-23 after PR #12 was merged, were all live and all got a Gemini diagnosis
 - **Started:** 2026-12-23T02:36:13Z
 - **Last updated:** 2026-12-23T15:53:25Z
