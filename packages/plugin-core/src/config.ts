@@ -9,6 +9,7 @@ export type PluginConfig = {
   repoPath?: string;
   repoId?: string;
   branch: string;
+  deployedSha?: string;
   testCommand: string;
   setupCommand?: string;
   sentryClientSecret?: string;
@@ -33,6 +34,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): PluginConfig {
     repoPath: env.CRASHTRAIL_REPO_PATH,
     repoId: env.CRASHTRAIL_REPO_ID,
     branch: env.CRASHTRAIL_BRANCH ?? "main",
+    deployedSha: env.CRASHTRAIL_DEPLOYED_SHA?.trim() || undefined,
     testCommand: env.CRASHTRAIL_TEST_COMMAND ?? "npm test",
     setupCommand: env.CRASHTRAIL_SETUP_COMMAND?.trim() || undefined,
     sentryClientSecret: env.SENTRY_CLIENT_SECRET,

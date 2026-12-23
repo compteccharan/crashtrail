@@ -3,7 +3,7 @@ import { createCrashTrailRuntime } from "../src/runtime.js";
 import type { PluginConfig } from "../src/config.js";
 import type { ReproduceRequest, SandboxRunner } from "../src/sandbox/types.js";
 import type { ParsedCrash } from "../src/sentry/frames.js";
-import { createGitRepoWithBug, ed25519Pair } from "./helpers.js";
+import { createGitRepoWithBug, createGitRepoWithMovedBug, ed25519Pair } from "./helpers.js";
 
 const CORE = "https://core.test";
 const REGION = "https://region.test";
@@ -50,6 +50,25 @@ describe("CLI runtime wiring", () => {
 
     expect(checks()).toHaveLength(2);
     expect(coreCalls()).toEqual(afterFirst);
+  });
+
+  it("passes the configured deployed revision to blame", async () => {
+    const repo = createGitRepoWithMovedBug();
+    const entire = fakeEntire(repo.commitSha, repo.originalPath);
+    const reproductions: ReproduceRequest[] = [];
+    const sandbox: SandboxRunner = {
+      async reproduce(request) {
+        reproductions.push(request);
+        return { reproduced: true, exitCode: 1, stdout: "", stderr: "TypeError: boom", runner: "local" };
+      },
+    };
+    const config = { ...configFor(repo.repoPath), deployedSha: repo.commitSha };
+    const runtime = createCrashTrailRuntime(config, { fetch: entire.fetch, sandbox });
+
+    // This path no longer exists at HEAD, so only the deployed revision can be blamed.
+    await runtime.handleSentry(crashAt("evt_1", repo.originalPath, repo.originalLine));
+
+    expect(reproductions[0]?.commitSha).toBe(repo.commitSha);
   });
 });
 

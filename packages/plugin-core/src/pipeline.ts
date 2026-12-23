@@ -10,6 +10,8 @@ export type CrashTrailOptions = {
   repoId: string;
   repoPath: string;
   branch: string;
+  /** Deployed commit SHA or tag to blame. Takes precedence over the Sentry release. */
+  deployedSha?: string;
   testCommand: string;
   /** Replaces lockfile-based dependency install in the Daytona runner. */
   setupCommand?: string;
@@ -37,6 +39,7 @@ export async function runCrashTrail(crash: ParsedCrash, deps: CrashTrailDeps): P
     entire: deps.entire,
     repoId: deps.options.repoId,
     repoRootHints: [deps.options.repoPath],
+    deployedSha: deps.options.deployedSha,
   });
   const source = await deps.entire.cloneSource(deps.options.repoId);
   const raw = await deps.sandbox.reproduce({

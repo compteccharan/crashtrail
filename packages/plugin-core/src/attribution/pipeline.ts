@@ -2,9 +2,12 @@ import type { EntireApiClient } from "../entire/client.js";
 import type { CheckpointInfo, CheckpointSessionInfo, SessionTranscriptResponse, TranscriptMessage } from "../entire/types.js";
 import { pickCulpritFrame, repoRelativePath, type ParsedCrash, type StackFrame } from "../sentry/frames.js";
 import type { GitBlame } from "./blame.js";
+import { resolveBlamedRevision, type BlamedRevision } from "./revision.js";
 
 type CrashLocation = {
   frame: StackFrame;
+  /** The revision git blame ran against, as opposed to `commitSha`, which last changed the line. */
+  revision: BlamedRevision;
   filePath: string;
   line: number;
   commitSha: string;
@@ -42,6 +45,8 @@ export type AttributionDeps = {
   >;
   repoId: string;
   repoRootHints?: string[];
+  /** Commit SHA or tag that is deployed. Takes precedence over the Sentry release. */
+  deployedSha?: string;
 };
 
 export async function attributeCrash(crash: ParsedCrash, deps: AttributionDeps): Promise<CulpritAttribution> {
@@ -49,23 +54,26 @@ export async function attributeCrash(crash: ParsedCrash, deps: AttributionDeps):
   if (!frame) {
     throw new Error("Sentry crash has no stack frames with file and line");
   }
-  const currentPath = repoRelativePath(frame, deps.repoRootHints);
-  const blamed = await deps.blame.blame(currentPath, frame.lineno);
+  const revision = await resolveBlamedRevision(deps.blame, { configured: deps.deployedSha, release: crash.release });
+  const files = await deps.blame.listFiles(revision.sha);
+  const deployedPath = repoRelativePath(frame, deps.repoRootHints, (path) => files.has(path));
+  const blamed = await deps.blame.blame(deployedPath, frame.lineno, revision.sha);
   const checkpoints = await deps.entire.checkpointsForCommit(deps.repoId, blamed.commitSha);
-  const listed = pickCheckpoint(checkpoints.checkpoints ?? [], blamed.filePath, currentPath);
+  const listed = pickCheckpoint(checkpoints.checkpoints ?? [], blamed.filePath, deployedPath);
   if (!listed) {
     throw new Error(`no Entire checkpoint linked to commit ${blamed.commitSha}`);
   }
   const checkpoint = await deps.entire.getCheckpoint(deps.repoId, listed.checkpointId);
   const location: CrashLocation = {
     frame,
+    revision,
     filePath: blamed.filePath,
     line: blamed.line,
     commitSha: blamed.commitSha,
     blamedLine: blamed.content,
     checkpoint,
   };
-  return { ...location, ...(await resolveSession(checkpoint, [blamed.filePath, currentPath], deps)) };
+  return { ...location, ...(await resolveSession(checkpoint, [blamed.filePath, deployedPath], deps)) };
 }
 
 type IdentifiedSession = CheckpointSessionInfo & { sessionId: string };

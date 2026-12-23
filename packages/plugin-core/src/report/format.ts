@@ -1,4 +1,5 @@
 import type { CulpritAttribution } from "../attribution/pipeline.js";
+import type { BlamedRevision } from "../attribution/revision.js";
 import type { CheckRun, CheckSuite, FindingComment, ReportChecksRequest } from "../entire/types.js";
 import type { ParsedCrash } from "../sentry/frames.js";
 import type { ReproduceResult } from "../sandbox/types.js";
@@ -22,6 +23,7 @@ export function formatFinding(input: CrashReportInput): FindingComment {
     "",
     `- File: \`${attribution.filePath}:${attribution.line}\``,
     `- Commit: \`${attribution.commitSha}\``,
+    `- Blamed at: ${describeRevision(attribution.revision)}`,
     `- Checkpoint: \`${attribution.checkpoint.checkpointId}\``,
     ...(attribution.candidateSessionIds
       ? [`- Candidate sessions: ${attribution.candidateSessionIds.map((id) => `\`${id}\``).join(", ")}`]
@@ -36,7 +38,7 @@ export function formatFinding(input: CrashReportInput): FindingComment {
     client_id: `crashtrail:${crash.issueId ?? crash.eventId ?? attribution.commitSha}:${attribution.filePath}:${attribution.line}`,
     body,
     severity: "high",
-    confidence: attribution.candidateSessionIds ? 0.5 : 0.9,
+    confidence: attribution.candidateSessionIds || attribution.revision.source === "head" ? 0.5 : 0.9,
     location: {
       granularity: "line",
       file_path: attribution.filePath,
@@ -68,6 +70,7 @@ export function formatCheck(input: CrashReportInput): ReportChecksRequest {
       title,
       summary: [
         `${input.attribution.filePath}:${input.attribution.line} last changed in ${input.attribution.commitSha}.`,
+        `Blamed at ${describeRevision(input.attribution.revision)}.`,
         input.attribution.candidateSessionIds
           ? `Culprit session is ambiguous: ${input.attribution.candidateSessionIds.join(", ")}.`
           : `Culprit session ${input.attribution.sessionId}.`,
@@ -82,6 +85,25 @@ export function formatCheck(input: CrashReportInput): ReportChecksRequest {
     check_suite: suite,
     check_runs: [run],
   };
+}
+
+const REVISION_SOURCES = { configured: "CRASHTRAIL_DEPLOYED_SHA", release: "Sentry release" };
+
+function describeRevision({ sha, source, name = "", unresolved }: BlamedRevision): string {
+  const missing = unresolved.map(
+    (entry) => `${REVISION_SOURCES[entry.source]} ${inlineCode(entry.name)} was not found in the local checkout`,
+  );
+  if (source === "head") {
+    const reason = missing.join("; ") || "the Sentry event has no release and CRASHTRAIL_DEPLOYED_SHA is not set";
+    return `\`${sha}\` (local HEAD, which may not be the deployed revision: ${reason})`;
+  }
+  const origin = `deployed revision, from ${REVISION_SOURCES[source]} ${inlineCode(name)}`;
+  return `\`${sha}\` (${[origin, ...missing].join("; ")})`;
+}
+
+/** Release names come from the crashing client, so they must not be able to add markdown. */
+function inlineCode(value: string): string {
+  return `\`${value.replace(/[`\s]+/g, " ").trim()}\``;
 }
 
 function describeReproduction(reproduction: ReproduceResult | undefined): string {

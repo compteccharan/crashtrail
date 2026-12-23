@@ -19,6 +19,7 @@ export type ParsedCrash = {
   title?: string;
   exceptionType?: string;
   exceptionValue?: string;
+  release?: string;
   frames: StackFrame[];
   raw: unknown;
 };
@@ -101,9 +102,21 @@ function crashFromError(
     title: stringish(error.title),
     exceptionType: last?.type,
     exceptionValue: last?.value,
+    release: releaseOf(error),
     frames,
     raw,
   };
+}
+
+/** `release` is a string or `{ version }`; tags are `[key, value]` pairs or `{ key, value }`. */
+function releaseOf(error: Record<string, unknown>): string | undefined {
+  const release = error.release as { version?: unknown } | string | null | undefined;
+  const tags = Array.isArray(error.tags) ? (error.tags as unknown[]) : [];
+  const tagged = tags
+    .map((tag) => (Array.isArray(tag) ? { key: tag[0], value: tag[1] } : (tag as { key?: unknown; value?: unknown } | null)))
+    .find((tag) => tag?.key === "release");
+  const version = typeof release === "object" ? release?.version : release;
+  return stringish(version)?.trim() || stringish(tagged?.value)?.trim() || undefined;
 }
 
 function flattenFrames(values: ExceptionValue[]): StackFrame[] {
@@ -143,12 +156,17 @@ export function pickCulpritFrame(frames: StackFrame[]): StackFrame | undefined {
 const CONTAINER_PREFIXES = ["/usr/src/app/", "/usr/app/", "/opt/app/", "/var/task/", "/workspace/", "/app/"];
 
 /**
- * Map a frame to a path in the repository. Prefer the most specific candidate that exists in a
- * local checkout, and fall back to path conventions when none does.
+ * Map a frame to a path in the repository. Prefer the most specific candidate that exists, and fall
+ * back to path conventions when none does. Existence is checked in the local checkout unless
+ * `exists` looks elsewhere, such as in the deployed revision.
  */
-export function repoRelativePath(frame: StackFrame, repoRootHints: string[] = []): string {
+export function repoRelativePath(
+  frame: StackFrame,
+  repoRootHints: string[] = [],
+  exists: (path: string) => boolean = (path) => repoRootHints.some((root) => isFile(join(root, path))),
+): string {
   const candidates = [frame.filename, frame.absPath].filter((value): value is string => Boolean(value));
-  const existing = findInCheckout(candidates.map(normalizeFramePath), repoRootHints);
+  const existing = findExisting(candidates.map(normalizeFramePath), repoRootHints, exists);
   if (existing) {
     return existing;
   }
@@ -200,12 +218,16 @@ function stripContainerPrefix(path: string): string {
   return path;
 }
 
-function findInCheckout(paths: string[], repoRoots: string[]): string | undefined {
+function findExisting(
+  paths: string[],
+  repoRoots: string[],
+  exists: (path: string) => boolean,
+): string | undefined {
   const roots = repoRoots.map((root) => resolve(root));
   return paths
     .flatMap((path) => checkoutCandidates(path, roots))
     .sort((a, b) => b.split("/").length - a.split("/").length)
-    .find((candidate) => roots.some((root) => isFile(join(root, candidate))));
+    .find(exists);
 }
 
 function checkoutCandidates(path: string, roots: string[]): string[] {

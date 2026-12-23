@@ -88,6 +88,14 @@ The local runner checks out the blamed commit in an isolated git worktree. The D
 
 Daytona picks the install command from the lockfile at the repository root: `pnpm-lock.yaml`, `yarn.lock`, `bun.lock`/`bun.lockb`, then `package-lock.json`/`npm-shrinkwrap.json` (`npm ci`). Without a lockfile it runs `npm install`, and without a root `package.json` it installs nothing. Set `CRASHTRAIL_SETUP_COMMAND` to override this, for example when the package lives in a subdirectory. If setup fails, the run errors and no reproduction is reported.
 
+Blame runs at the deployed revision, not at whatever the checkout has moved on to:
+
+1. `CRASHTRAIL_DEPLOYED_SHA`, if set to a commit SHA or tag. It applies to every crash, so update it on each deploy.
+2. Otherwise the Sentry event's release, if it is a commit SHA (7 or more characters) or a tag. For `package@version`, the part after `@` is tried too, with and without a leading `v`.
+3. Otherwise the checkout's `HEAD`. The finding and check then say that it may not be the deployed revision and why, and the finding's confidence is lower.
+
+Branch names are never accepted, because they move. The commit or tag must exist in the local checkout, so keep it fetched (including tags). The finding and check always name the revision that was blamed.
+
 `issue.created` payloads often omit stack frames. Prefer `error.created` when the Sentry plan includes it. If an issue payload has no frames, attribution cannot start until frames are available.
 
 If the test command never returns an exit code (it timed out or was killed), the run is incomplete: the check is `neutral` with the title "Reproduction incomplete", not reproduced and not a success.
@@ -101,6 +109,7 @@ When a checkpoint has several sessions and no single prompt mentions the blamed 
 - plugin JWT claims and installation-token exchange
 - Entire and Sentry webhook verification, including rejected signatures, audience, issuer, expiry, body hash, and HMAC
 - end-to-end Sentry frame → git blame → checkpoint → culprit session attribution
+- blaming the deployed revision from `CRASHTRAIL_DEPLOYED_SHA` or the Sentry release
 - finding and check payload formatting
 - local and Daytona crash reproduction at the culprit commit
 - Daytona dependency setup and CLI `.env` loading

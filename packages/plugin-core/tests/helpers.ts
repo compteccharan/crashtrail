@@ -3,6 +3,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { execFileSync } from "node:child_process";
+import type { GitBlame } from "../src/attribution/blame.js";
 import { base64UrlEncode, sha256Base64Url } from "../src/crypto.js";
 
 export function ed25519Pair(): { privateKey: KeyObject; publicKey: KeyObject; jwk: { kty: string; crv: string; x: string; kid: string } } {
@@ -39,6 +40,24 @@ export function signDeliveryJwt(options: {
   const signingInput = `${encodedHeader}.${encodedPayload}`;
   const signature = sign(null, Buffer.from(signingInput), options.privateKey);
   return `${signingInput}.${base64UrlEncode(signature)}`;
+}
+
+/** Blames every line on one commit, without a repository. */
+export function fakeBlame(commitSha: string, content = ""): GitBlame {
+  return {
+    async resolveCommit() {
+      return undefined;
+    },
+    async headCommit() {
+      return commitSha;
+    },
+    async listFiles() {
+      return new Set();
+    },
+    async blame(filePath, line) {
+      return { commitSha, filePath, line, content };
+    },
+  };
 }
 
 export function createGitRepoWithBug(): { repoPath: string; commitSha: string; filePath: string; line: number } {

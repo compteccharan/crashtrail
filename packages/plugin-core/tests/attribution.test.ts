@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { LocalGitBlame } from "../src/attribution/blame.js";
 import { attributeCrash, extractCulpritPrompt } from "../src/attribution/pipeline.js";
 import { parseSentryWebhook } from "../src/sentry/frames.js";
-import { createGitRepoWithBug, createGitRepoWithMovedBug } from "./helpers.js";
+import { createGitRepoWithBug, createGitRepoWithMovedBug, fakeBlame } from "./helpers.js";
 
 describe("Sentry stack frame to Entire culprit session attribution", () => {
   it("maps an in-app frame through git blame, checkpoint, and the culprit prompt", async () => {
@@ -171,11 +171,7 @@ describe("Sentry stack frame to Entire culprit session attribution", () => {
         raw: {},
       },
       {
-        blame: {
-          async blame(filePath, line) {
-            return { commitSha: checkpoint.commitSha, filePath, line, content: "" };
-          },
-        },
+        blame: fakeBlame(checkpoint.commitSha),
         entire: {
           async checkpointsForCommit() {
             return { repo_full_name: "acme/checkout", checkpoints: [checkpoint] };
@@ -202,7 +198,7 @@ describe("Sentry stack frame to Entire culprit session attribution", () => {
 
   it("returns the original blame path and line after later inserts and a rename", async () => {
     const repo = createGitRepoWithMovedBug();
-    const blamed = await new LocalGitBlame(repo.repoPath).blame(repo.currentPath, repo.currentLine);
+    const blamed = await new LocalGitBlame(repo.repoPath).blame(repo.currentPath, repo.currentLine, "HEAD");
     expect(blamed.commitSha).toBe(repo.commitSha);
     expect(blamed.filePath).toBe(repo.originalPath);
     expect(blamed.line).toBe(repo.originalLine);
@@ -306,11 +302,7 @@ describe("choosing between several sessions in a checkpoint", () => {
         raw: {},
       },
       {
-        blame: {
-          async blame(filePath, line) {
-            return { commitSha: checkpoint.commitSha, filePath, line, content: "" };
-          },
-        },
+        blame: fakeBlame(checkpoint.commitSha),
         entire: {
           async checkpointsForCommit() {
             return { repo_full_name: "acme/checkout", checkpoints: [checkpoint] };

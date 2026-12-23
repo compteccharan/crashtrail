@@ -17,6 +17,7 @@ const crash: ParsedCrash = {
 
 const attribution: CulpritAttribution = {
   frame: { filename: "src/checkout.ts", lineno: 6, inApp: true },
+  revision: { sha: "b".repeat(40), source: "release", name: "v1.2.3", unresolved: [] },
   filePath: "src/checkout.ts",
   line: 6,
   commitSha: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
@@ -112,7 +113,7 @@ describe("finding and check output formatting", () => {
           output: {
             title: "Crash reproduced",
             summary:
-              "src/checkout.ts:6 last changed in aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.\nCulprit session 019edf9f-session.\nPrompt: add a checkout helper that averages item totals",
+              "src/checkout.ts:6 last changed in aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.\nBlamed at `bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb` (deployed revision, from Sentry release `v1.2.3`).\nCulprit session 019edf9f-session.\nPrompt: add a checkout helper that averages item totals",
           },
         },
       ],

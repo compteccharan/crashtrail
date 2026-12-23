@@ -73,6 +73,7 @@ function createPipelineDeps(config: PluginConfig, deps: CrashTrailRuntimeDeps): 
       repoId,
       repoPath,
       branch: config.branch,
+      deployedSha: config.deployedSha,
       testCommand: config.testCommand,
       setupCommand: config.setupCommand,
       trailNumber: config.trailNumber,

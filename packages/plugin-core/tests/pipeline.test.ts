@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { runCrashTrail } from "../src/pipeline.js";
 import type { EntireApiClient } from "../src/entire/client.js";
-import type { GitBlame } from "../src/attribution/blame.js";
 import type { ParsedCrash } from "../src/sentry/frames.js";
 import type { ReproduceRequest, SandboxRunner } from "../src/sandbox/types.js";
+import { fakeBlame } from "./helpers.js";
 
 const crash: ParsedCrash = {
   resource: "error",
@@ -104,16 +104,7 @@ function entireMock(overrides: Partial<EntireApiClient> = {}): EntireApiClient {
   } as unknown as EntireApiClient;
 }
 
-const blame: GitBlame = {
-  async blame() {
-    return {
-      commitSha: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-      filePath: "src/checkout.ts",
-      line: 6,
-      content: "  return total(items) / items.length;",
-    };
-  },
-};
+const blame = fakeBlame("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "  return total(items) / items.length;");
 
 describe("runCrashTrail", () => {
   it("reproduces at the blamed commit with the repository clone URL and token", async () => {
