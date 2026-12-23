@@ -10,16 +10,16 @@
 - **Components:** none
 - **Partner stack:** convex, daytona, supermemory, entire, sentry
 - **Convex features:** schema, tables, indexes, queries, mutations, actions, scheduled functions, realtime queries
-- **Auth:** none
-- **AI models:** gemini-helium (wired in `apps/dashboard/convex/lib/ai.ts`, but no key is set on the deployment, so it is not active and the playground shows the seeded diagnosis)
+- **Auth:** optional WorkOS AuthKit sign-in on the dashboard (PR #6); signed-in users get "My runs", and guests can still use everything (`apps/dashboard/src/auth/Account.tsx`, `apps/dashboard/convex/auth.config.ts`)
+- **AI models:** gemini-helium (writes the playground diagnosis through `apps/dashboard/convex/lib/ai.ts`; the key is set on the production deployment, and the playground falls back to the seeded diagnosis if Gemini fails or has no key)
 - **Started:** 2026-12-23T02:36:13Z
-- **Last updated:** 2026-12-23T13:46:38Z
+- **Last updated:** 2026-12-23T15:14:49Z
 
 ## Partner evidence
 
 - **Convex:** dashboard backend for incidents, crash patterns, and playground runs that update in real time (`apps/dashboard/convex/schema.ts`, `apps/dashboard/convex/playground.ts`, `apps/dashboard/src/data/DashboardData.tsx`)
-- **Daytona:** optional sandbox runner for crash reproduction, used only when `DAYTONA_API_KEY` is set; it has not done a real run yet, and the default is a local git worktree (`packages/plugin-core/src/sandbox/daytona.ts`, `packages/plugin-core/src/sandbox/index.ts`)
-- **Supermemory:** store and recall of crash patterns is wired in, but no key is set on the deployment, so the playground falls back to seeded pattern text (`apps/dashboard/convex/lib/ai.ts`, `apps/dashboard/convex/playground.ts`)
+- **Daytona:** optional sandbox runner for crash reproduction, used only when `DAYTONA_API_KEY` is set; the default is a local git worktree. Rewritten for the current Daytona API in PR #8, it did a real run on 2026-12-23 at 14:59 UTC: it cloned this repo at 8e8a785, ran `npm ci`, built the demo target, and got the expected coupon 500 in about 17 seconds, and the sandbox was deleted afterwards (`packages/plugin-core/src/sandbox/daytona.ts`, `packages/plugin-core/src/sandbox/index.ts`)
+- **Supermemory:** stores and recalls crash patterns; the key is set on the production deployment, and playground runs show the pattern recalled from Supermemory, or the seeded pattern text when there is no key or no match (`apps/dashboard/convex/lib/ai.ts`, `apps/dashboard/convex/playground.ts`)
 - **Entire:** the plugin verifies Entire webhooks, reads checkpoints and sessions, and writes findings, checks, and optional Fix Trails; the repo's own agent sessions are also recorded as Entire checkpoints (`packages/plugin-core/src/entire/client.ts`, `packages/plugin-core/src/webhooks/entire.ts`, `.entire/settings.json`)
 - **Sentry:** error capture in the demo target, plus signed webhook intake and stack frame parsing in the plugin; the playground's Sentry step reads a live run's real event, and is labeled simulated when it can't (`apps/demo-target/src/instrument.ts`, `apps/demo-target/src/report-error.ts`, `apps/dashboard/convex/lib/sentry.ts`, `packages/plugin-core/src/sentry/webhook.ts`)
 
@@ -32,7 +32,7 @@ checkpoint and agent session behind that commit, reruns the test command there,
 and formats a finding and a check. Follow-up commits fixed the Trail #30 review
 findings, marked incomplete repro runs as neutral, and handled monorepo and
 Windows frame paths. Repro runs in a local git worktree by default, with Daytona
-as an untried option (`packages/plugin-core/src/pipeline.ts`,
+as an option (`packages/plugin-core/src/pipeline.ts`,
 `packages/plugin-core/src/attribution/pipeline.ts`,
 `packages/plugin-core/src/sandbox/local.ts`).
 
