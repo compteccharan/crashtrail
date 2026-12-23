@@ -1,0 +1,46 @@
+{
+  "name": "@crashtrail/dashboard",
+  "version": "0.1.0",
+  "private": true,
+  "description": "CrashTrail dashboard: React frontend and Convex backend for incidents and the live crash playground",
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "vite",
+    "dev:convex": "convex dev",
+    "build": "vite build",
+    "preview": "vite preview",
+    "codegen": "convex codegen",
+    "seed": "convex run seed:seed",
+    "typecheck": "tsc -p convex/tsconfig.json && tsc -p tsconfig.test.json && tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@fontsource-variable/geist": "^5.3.1",
+    "@fontsource-variable/geist-mono": "^5.3.1",
+    "convex": "^1.52.0",
+    "lucide-react": "^1.95.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@edge-runtime/vm": "^5.0.0",
+    "@tailwindcss/vite": "^4.3.5",
+    "@testing-library/jest-dom": "^8.0.0",
+    "@testing-library/react": "^16.3.3",
+    "@testing-library/user-event": "^14.6.15",
+    "@types/node": "^22.20.8",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.4.0",
+    "convex-test": "^0.0.76",
+    "jsdom": "^31.3.0",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^5.9.3",
+    "vite": "^8.4.5",
+    "vitest": "^5.1.2"
+  }
+}

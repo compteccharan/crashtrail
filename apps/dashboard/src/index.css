@@ -1,0 +1,79 @@
+@import "tailwindcss";
+@import "@fontsource-variable/geist";
+@import "@fontsource-variable/geist-mono";
+
+:root {
+  color-scheme: dark;
+  --bg: #0c0d0e;
+  --surface: #131415;
+  --raised: #1a1b1d;
+  --line: #242628;
+  --line-strong: #37393d;
+  --fg: #ededee;
+  --muted: #a0a3a8;
+  --faint: #7f8288;
+  --danger: #f0796d;
+  --success: #62b588;
+  --warning: #d3a24c;
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg: #fafaf9;
+  --surface: #ffffff;
+  --raised: #f3f3f1;
+  --line: #e5e5e2;
+  --line-strong: #cbcbc7;
+  --fg: #1a1b1c;
+  --muted: #5a5d62;
+  --faint: #6c6f74;
+  --danger: #b93b2f;
+  --success: #25744a;
+  --warning: #855a0d;
+}
+
+@theme inline {
+  --font-sans: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "Geist Mono Variable", ui-monospace, "SF Mono", Menlo, monospace;
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-raised: var(--raised);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-fg: var(--fg);
+  --color-muted: var(--muted);
+  --color-faint: var(--faint);
+  --color-danger: var(--danger);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+}
+
+@layer base {
+  body {
+    @apply bg-bg font-sans text-sm text-fg antialiased;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--fg);
+    outline-offset: 2px;
+  }
+
+  button:not(:disabled),
+  label:has(input:not(:disabled)) {
+    cursor: pointer;
+  }
+
+  ::selection {
+    background: var(--line-strong);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0s !important;
+    transition-duration: 0s !important;
+    scroll-behavior: auto !important;
+  }
+}

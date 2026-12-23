@@ -1,3 +1,4 @@
+import * as Sentry from "@sentry/node";
 import express, { type ErrorRequestHandler, type Express } from "express";
 import { checkout } from "./checkout.js";
 import { invoices } from "./invoices.js";
@@ -19,7 +20,7 @@ export function createApp(): Express {
   return app;
 }
 
-const handleError: ErrorRequestHandler = (error, req, res, next) => {
+const handleError: ErrorRequestHandler = async (error, req, res, next) => {
   // Express marks bad requests, such as malformed JSON, with a 4xx status.
   const status = error?.status;
   if (status >= 400 && status < 500) {
@@ -27,6 +28,9 @@ const handleError: ErrorRequestHandler = (error, req, res, next) => {
     return;
   }
   reportError(error, req);
+  if (process.env.VERCEL) {
+    await Sentry.flush(2000); // Vercel can freeze the function once it responds, before the report is sent.
+  }
   if (res.headersSent) {
     next(error);
     return;
