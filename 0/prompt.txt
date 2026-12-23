@@ -1,0 +1,11 @@
+Hey, last polish pass before we merge CrashTrail. A couple of small things left from the review on this branch, plus getting the demo target ready for Vercel.
+
+1. The review on the dashboard flagged two low findings in apps/dashboard/convex/playground.ts:
+   - listRuns is a public query nothing calls. I'd like to keep it and actually use it: show a small "recent runs" list in the Playground (scenario, mode, status, when) that updates live, so people can see earlier runs. If you think that's too much, removing the export is fine too, just pick one and keep it tidy.
+   - triggerLiveCrash is a public action with no limit, so anyone could script it and spam the demo target / burn API quota. Please add a simple global cooldown, like at most one new run every 3 seconds (and/or a cap of ~10 runs per minute). When it's throttled, don't start a run, and make the Playground show a friendly "slow down, try again in a few seconds" message instead of silently falling back. Add a unit test for the throttle.
+
+2. apps/demo-target needs to deploy on Vercel as a serverless function. Please add whatever minimal setup works (an api/index.ts that exports the Express app, and/or a vercel.json) so GET /health, POST /checkout/apply-coupon and POST /invoices/format-customer work there. Sentry should still init first and report crashes with the per-run fingerprint, and CRASHTRAIL_RELEASE should still be the release. Keep "npm start" working locally exactly as before. Mind that the TS build is ESM and tsc outputs to dist/.
+
+3. Please write a proper root README.md for compteccharan/crashtrail. Keep it short and human, like a dev wrote it: what CrashTrail does, how packages/plugin-core works completely standalone as an Entire + Sentry plugin with zero coupling to the dashboard, the layout (packages/plugin-core, apps/demo-target, apps/dashboard), and quickstart commands for each. No marketing fluff.
+
+Make sure tests, typecheck and build pass in apps/dashboard, apps/demo-target and packages/plugin-core. Please don't commit or push, I'll do that.
