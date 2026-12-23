@@ -1,0 +1,29 @@
+{
+  "name": "@crashtrail/demo-target",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Small checkout API that CrashTrail demos crash on purpose",
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": ">=20.19"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.test.json --noEmit",
+    "test": "vitest run",
+    "start": "node --enable-source-maps dist/index.js",
+    "repro:coupon": "node scripts/repro-coupon.mjs",
+    "repro:invoice": "node scripts/repro-invoice.mjs"
+  },
+  "dependencies": {
+    "@sentry/node": "^11.29.0",
+    "express": "^5.3.0"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.6",
+    "@types/node": "^22.20.8",
+    "typescript": "^5.9.3",
+    "vitest": "^2.1.9"
+  }
+}
