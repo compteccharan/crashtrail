@@ -1,0 +1,9 @@
+Hey, I need a hackathon.md build log at the repo root for Build Break. Please follow the Build Break skill format. I saved its references for you in /workspace/crashtrail-notes/buildbreak-skill/ (log-format.md and partners.md), read both first. Only use facts you can see in git history and the repo, nothing made up.
+
+A few things I want to be careful about:
+1. Partner evidence has to be honest. Convex, Entire and Sentry are really used. Supermemory and Gemini are wired into the dashboard (apps/dashboard/convex/lib/ai.ts) but their keys aren't set on the deployment, so the playground falls back to seeded text, say that. Daytona is an optional sandbox runner in packages/plugin-core, only used when DAYTONA_API_KEY is set, and it hasn't done a real run. WorkOS is just a placeholder "Sign in" button (apps/dashboard/src/components/SignInSlot.tsx), so don't list WorkOS as a partner.
+2. Header facts: live app https://crashtrail.vercel.app, repo https://github.com/compteccharan/crashtrail, frontend Vercel, Convex deployment https://oceanic-echidna-445.convex.cloud. Auth is none for now.
+3. Everything happened on Dec 23 2026, so group the log into a few entries per work session: plugin core (PR #1, Trail #30), demo target (PR #2, Trail #31), dashboard (PR #3, Trail #32), then the small demo target root page fix (PR #4). Dates in the headings are UTC like the format says.
+4. Don't open any .env files, and no secrets or emails in the file.
+
+Only create hackathon.md, don't touch anything else, and don't commit or push. Thanks!
