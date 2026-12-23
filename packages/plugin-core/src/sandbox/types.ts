@@ -15,6 +15,7 @@ export type ReproduceRequest = {
 
 export type ReproduceResult = {
   reproduced: boolean;
+  /** `null` means the command never finished (timed out or killed), so the run is incomplete. */
   exitCode: number | null;
   stdout: string;
   stderr: string;

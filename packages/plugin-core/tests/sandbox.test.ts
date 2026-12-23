@@ -78,19 +78,49 @@ describe("sandbox runners", () => {
     const marker = join(mkdtempSync(join(tmpdir(), "crashtrail-pg-")), "alive");
     writeFileSync(marker, "");
     const runner = new LocalSandboxRunner(repo.repoPath);
-    await expect(
-      runner.reproduce({
-        command: `node -e "const fs=require('fs'); const {spawn}=require('child_process'); spawn(process.execPath,['-e','setInterval(()=>fs.writeFileSync(process.argv[1], String(Date.now())),200)','${marker}'],{stdio:'ignore'}); setInterval(()=>{}, 1000);"`,
-        cwd: repo.repoPath,
-        commitSha: repo.commitSha,
-        timeoutMs: 400,
-      }),
-    ).rejects.toThrow(/timed out/);
+    const result = await runner.reproduce({
+      command: `node -e "const fs=require('fs'); const {spawn}=require('child_process'); spawn(process.execPath,['-e','setInterval(()=>fs.writeFileSync(process.argv[1], String(Date.now())),200)','${marker}'],{stdio:'ignore'}); setInterval(()=>{}, 1000);"`,
+      cwd: repo.repoPath,
+      commitSha: repo.commitSha,
+      timeoutMs: 400,
+    });
+    expect(result).toMatchObject({ reproduced: false, exitCode: null });
+    expect(result.stderr).toMatch(/timed out after 400ms/);
     const first = execFileSync("cat", [marker], { encoding: "utf8" });
     await new Promise((resolve) => setTimeout(resolve, 700));
     const second = execFileSync("cat", [marker], { encoding: "utf8" });
     expect(second).toBe(first);
   });
+
+  it("treats a local command killed by a signal as incomplete", async () => {
+    const repo = createGitRepoWithBug();
+    const result = await new LocalSandboxRunner(repo.repoPath).reproduce({
+      command: "kill -KILL $$",
+      commitSha: repo.commitSha,
+    });
+    expect(result).toMatchObject({ reproduced: false, exitCode: null });
+  });
+
+  it.each([{}, { exitCode: null }, { exit_code: null }])(
+    "treats a Daytona repro without an exit code as incomplete: %j",
+    async (processResult) => {
+      const fetchMock: typeof fetch = async (input, init) => {
+        const url = String(input);
+        if (url.includes("/processes")) {
+          const body = JSON.parse(String(init?.body)) as { shellCommand: string };
+          return jsonResponse(body.shellCommand === "npm test" ? { ...processResult, stdout: "partial" } : { exitCode: 0 });
+        }
+        return jsonResponse({ id: "sbx_1", status: "running", toolbox_proxy_url: "https://toolbox.example" });
+      };
+      const runner = new DaytonaSandboxRunner({ apiKey: "key", apiUrl: "https://api.daytona.test", fetch: fetchMock });
+      const result = await runner.reproduce({
+        command: "npm test",
+        cloneUrl: "https://example.test/repo.git",
+        commitSha: "a".repeat(40),
+      });
+      expect(result).toMatchObject({ reproduced: false, exitCode: null, stdout: "partial" });
+    },
+  );
 
   it("requires DAYTONA_API_KEY before calling Daytona", async () => {
     const runner = new DaytonaSandboxRunner({ apiKey: "" });

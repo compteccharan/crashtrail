@@ -144,7 +144,7 @@ describe("Sentry stack frame to Entire culprit session attribution", () => {
     expect(attribution.checkpoint.checkpointId).toBe("01KVBJCWYA4YW6J5M9GP655HZN");
     expect(attribution.sessionId).toBe("019edf9f-session");
     expect(attribution.culpritPrompt).toBe("add a checkout helper that averages item totals");
-    expect(attribution.transcript.sessions?.[0]?.messages).toHaveLength(2);
+    expect(attribution.transcript?.sessions?.[0]?.messages).toHaveLength(2);
   });
 
   it("falls back to the culprit session in the checkpoint transcript", async () => {
@@ -197,7 +197,7 @@ describe("Sentry stack frame to Entire culprit session attribution", () => {
     );
 
     expect(attribution.culpritPrompt).toBe("add a checkout helper");
-    expect(attribution.transcript.sessions?.map((session) => session.sessionId)).toEqual(["culprit"]);
+    expect(attribution.transcript?.sessions?.map((session) => session.sessionId)).toEqual(["culprit"]);
   });
 
   it("returns the original blame path and line after later inserts and a rename", async () => {
@@ -265,3 +265,117 @@ describe("Sentry stack frame to Entire culprit session attribution", () => {
   });
 });
 
+describe("choosing between several sessions in a checkpoint", () => {
+  const FILE = "src/checkout.ts";
+  type ToolCall = { name: string; input: Record<string, unknown> };
+  type FakeSession = { id: string; prompt?: string; calls?: ToolCall[]; onlyInCheckpoint?: boolean };
+  const edit = (path: string): ToolCall => ({
+    name: "StrReplace",
+    input: { path, old_string: "a", new_string: "b" },
+  });
+
+  function attribute(sessions: FakeSession[]) {
+    const checkpoint = {
+      checkpointId: "cp_1",
+      commitSha: "a".repeat(40),
+      commitMessage: "Add checkout helper",
+      commitSubject: "Add checkout helper",
+      filesTouched: [FILE],
+      sessionCount: sessions.length,
+      sessions: sessions.map(({ id, prompt }) => ({ sessionId: id, prompt: prompt ?? null, agent: "cursor", steps: 1 })),
+    };
+    const transcriptOf = ({ id, calls = [] }: FakeSession) => ({
+      sessionId: id,
+      agent: "cursor",
+      messages: [
+        { id: `${id}-user`, role: "user", content: `prompt of ${id}`, timestamp: "2026-12-23T00:00:00Z" },
+        {
+          id: `${id}-assistant`,
+          role: "assistant",
+          content: "",
+          timestamp: "2026-12-23T00:00:01Z",
+          toolCalls: calls.map((call, index) => ({ ...call, id: `t${index}`, timestamp: "2026-12-23T00:00:02Z" })),
+        },
+      ],
+    });
+    return attributeCrash(
+      {
+        resource: "error",
+        action: "created",
+        frames: [{ filename: FILE, lineno: 6, inApp: true }],
+        raw: {},
+      },
+      {
+        blame: {
+          async blame(filePath, line) {
+            return { commitSha: checkpoint.commitSha, filePath, line, content: "" };
+          },
+        },
+        entire: {
+          async checkpointsForCommit() {
+            return { repo_full_name: "acme/checkout", checkpoints: [checkpoint] };
+          },
+          async getCheckpoint() {
+            return checkpoint;
+          },
+          async getSessionTranscript(_repoId, sessionId) {
+            const own = sessions.filter((session) => session.id === sessionId && !session.onlyInCheckpoint);
+            return { sessionId, sessions: own.map(transcriptOf), session: { agent: "cursor", displayName: "Cursor" } };
+          },
+          async getCheckpointTranscript() {
+            return { sessions: sessions.map(transcriptOf) };
+          },
+        },
+        repoId: "repo_01TEST",
+      },
+    );
+  }
+
+  it.each<[string, ToolCall]>([
+    ["a relative path", edit(FILE)],
+    ["an absolute path", edit(`/home/dev/checkout/${FILE}`)],
+    ["a patch", { name: "ApplyPatch", input: { patch: `*** Begin Patch\n*** Update File: ${FILE}\n@@\n-a\n+b\n` } }],
+  ])("picks the session that edited the blamed file through %s", async (_label, call) => {
+    const attribution = await attribute([
+      { id: "first", calls: [{ name: "Read", input: { path: FILE } }] },
+      { id: "editor", calls: [call] },
+    ]);
+    expect(attribution.sessionId).toBe("editor");
+    expect(attribution.culpritPrompt).toBe("prompt of editor");
+    expect(attribution.candidateSessionIds).toBeUndefined();
+  });
+
+  it("finds the edit when messages are only in the checkpoint transcript", async () => {
+    const attribution = await attribute([
+      { id: "first", onlyInCheckpoint: true },
+      { id: "editor", calls: [edit(FILE)], onlyInCheckpoint: true },
+    ]);
+    expect(attribution.sessionId).toBe("editor");
+  });
+
+  it("uses the edit to decide when several prompts mention the file", async () => {
+    const attribution = await attribute([
+      { id: "first", prompt: `explain ${FILE}` },
+      { id: "editor", prompt: `fix ${FILE}`, calls: [edit(FILE)] },
+    ]);
+    expect(attribution.sessionId).toBe("editor");
+  });
+
+  it.each<[string, ToolCall[], ToolCall[]]>([
+    ["no session edited the file", [], []],
+    ["several sessions edited the file", [edit(FILE)], [edit(FILE)]],
+    ["an edit to another file only mentions the path", [], [
+      { name: "Write", input: { path: "docs/notes.md", contents: `see ${FILE}` } },
+    ]],
+    ["the edited file only shares a prefix", [], [edit(`${FILE}x`)]],
+    ["the edited file only shares a suffix", [], [edit(`packages/other/${FILE}`)]],
+  ])("is ambiguous when %s", async (_label, first, second) => {
+    const attribution = await attribute([
+      { id: "first", calls: first },
+      { id: "second", calls: second },
+    ]);
+    expect(attribution.candidateSessionIds).toEqual(["first", "second"]);
+    expect(attribution.sessionId).toBeUndefined();
+    expect(attribution.culpritPrompt).toBe("");
+  });
+});

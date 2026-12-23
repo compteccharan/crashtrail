@@ -3,18 +3,33 @@ import type { CheckpointInfo, CheckpointSessionInfo, SessionTranscriptResponse, 
 import { pickCulpritFrame, repoRelativePath, type ParsedCrash, type StackFrame } from "../sentry/frames.js";
 import type { GitBlame } from "./blame.js";
 
-export type CulpritAttribution = {
+type CrashLocation = {
   frame: StackFrame;
   filePath: string;
   line: number;
   commitSha: string;
   blamedLine: string;
   checkpoint: CheckpointInfo;
+};
+
+type ResolvedSession = {
   session: CheckpointSessionInfo;
   sessionId: string;
   culpritPrompt: string;
   transcript: SessionTranscriptResponse;
+  candidateSessionIds?: undefined;
 };
+
+/** Several sessions could have written the line and nothing singles one out. */
+type AmbiguousSession = {
+  candidateSessionIds: string[];
+  culpritPrompt: "";
+  session?: undefined;
+  sessionId?: undefined;
+  transcript?: undefined;
+};
+
+export type CulpritAttribution = CrashLocation & (ResolvedSession | AmbiguousSession);
 
 export type AttributionDeps = {
   blame: GitBlame;
@@ -42,33 +57,78 @@ export async function attributeCrash(crash: ParsedCrash, deps: AttributionDeps):
     throw new Error(`no Entire checkpoint linked to commit ${blamed.commitSha}`);
   }
   const checkpoint = await deps.entire.getCheckpoint(deps.repoId, listed.checkpointId);
-  const session = pickSession(checkpoint, blamed.filePath, currentPath);
-  if (!session?.sessionId) {
-    throw new Error(`checkpoint ${checkpoint.checkpointId} has no agent session`);
-  }
-  let transcript = await deps.entire.getSessionTranscript(deps.repoId, session.sessionId);
-  const sessionMessages = transcript.sessions?.flatMap((entry) => entry.messages ?? []) ?? [];
-  if (sessionMessages.length === 0) {
-    const checkpointTranscript = await deps.entire.getCheckpointTranscript(deps.repoId, checkpoint.checkpointId);
-    // A checkpoint can hold several sessions; only the culprit's may supply the prompt.
-    const sessions = checkpointTranscript.sessions?.filter((entry) => entry.sessionId === session.sessionId) ?? [];
-    if (sessions.length > 0) {
-      transcript = { ...transcript, sessions };
-    }
-  }
-  const culpritPrompt = extractCulpritPrompt(session.prompt, transcript, blamed.filePath, currentPath);
-  return {
+  const location: CrashLocation = {
     frame,
     filePath: blamed.filePath,
     line: blamed.line,
     commitSha: blamed.commitSha,
     blamedLine: blamed.content,
     checkpoint,
+  };
+  return { ...location, ...(await resolveSession(checkpoint, [blamed.filePath, currentPath], deps)) };
+}
+
+type IdentifiedSession = CheckpointSessionInfo & { sessionId: string };
+
+async function resolveSession(
+  checkpoint: CheckpointInfo,
+  filePaths: string[],
+  deps: AttributionDeps,
+): Promise<ResolvedSession | AmbiguousSession> {
+  const all = checkpoint.sessions ?? [];
+  const sessions = all.filter((session): session is IdentifiedSession => Boolean(session.sessionId));
+  if (sessions.length === 0) {
+    throw new Error(`checkpoint ${checkpoint.checkpointId} has no agent session`);
+  }
+  const resolved = (session: IdentifiedSession, transcript: SessionTranscriptResponse): ResolvedSession => ({
     session,
     sessionId: session.sessionId,
-    culpritPrompt,
+    culpritPrompt: extractCulpritPrompt(session.prompt, transcript, ...filePaths),
     transcript,
-  };
+  });
+
+  const mentioned = sessions.filter((session) => filePaths.some((filePath) => session.prompt?.includes(filePath)));
+  const obvious = all.length === 1 ? sessions[0] : mentioned.length === 1 ? mentioned[0] : undefined;
+  if (obvious) {
+    return resolved(obvious, await loadTranscript(checkpoint, obvious.sessionId, deps));
+  }
+
+  const editors: ResolvedSession[] = [];
+  for (const session of sessions) {
+    const transcript = await loadTranscript(checkpoint, session.sessionId, deps);
+    if (transcriptEditsFile(transcript, filePaths)) {
+      editors.push(resolved(session, transcript));
+    }
+  }
+  const [editor] = editors;
+  if (editor && editors.length === 1) {
+    return editor;
+  }
+  const candidates = editors.length > 0 ? editors : sessions;
+  return { candidateSessionIds: candidates.map((session) => session.sessionId), culpritPrompt: "" };
+}
+
+async function loadTranscript(
+  checkpoint: CheckpointInfo,
+  sessionId: string,
+  deps: AttributionDeps,
+): Promise<SessionTranscriptResponse> {
+  const transcript = await deps.entire.getSessionTranscript(deps.repoId, sessionId);
+  if (transcriptMessages(transcript).length > 0) {
+    return transcript;
+  }
+  const checkpointTranscript = await deps.entire.getCheckpointTranscript(deps.repoId, checkpoint.checkpointId);
+  // A checkpoint can hold several sessions; only this one's messages may be used.
+  const sessions = checkpointTranscript.sessions?.filter((entry) => entry.sessionId === sessionId) ?? [];
+  return sessions.length > 0 ? { ...transcript, sessions } : transcript;
+}
+
+function transcriptMessages(transcript: SessionTranscriptResponse): TranscriptMessage[] {
+  return transcript.sessions?.flatMap((session) => session.messages ?? []) ?? [];
+}
+
+function transcriptEditsFile(transcript: SessionTranscriptResponse, filePaths: string[]): boolean {
+  return transcriptMessages(transcript).some((message) => messageEditsFile(message, filePaths));
 }
 
 function pickCheckpoint(checkpoints: CheckpointInfo[], ...filePaths: string[]): CheckpointInfo | undefined {
@@ -78,21 +138,12 @@ function pickCheckpoint(checkpoints: CheckpointInfo[], ...filePaths: string[]): 
   );
 }
 
-function pickSession(checkpoint: CheckpointInfo, ...filePaths: string[]): CheckpointSessionInfo | undefined {
-  const sessions = checkpoint.sessions ?? [];
-  return (
-    sessions.find((session) => session.sessionId && filePaths.some((filePath) => session.prompt?.includes(filePath))) ??
-    sessions.find((session) => session.sessionId) ??
-    sessions[0]
-  );
-}
-
 export function extractCulpritPrompt(
   sessionPrompt: string | null | undefined,
   transcript: SessionTranscriptResponse,
   ...filePaths: string[]
 ): string {
-  const messages = transcript.sessions?.flatMap((session) => session.messages ?? []) ?? [];
+  const messages = transcriptMessages(transcript);
   const edit = findEditPrompt(messages, filePaths.filter(Boolean));
   if (edit) {
     return edit;
@@ -114,8 +165,7 @@ function findEditPrompt(messages: TranscriptMessage[], filePaths: string[]): str
     if (message.role === "user" && message.content.trim()) {
       lastUser = message.content;
     }
-    const edited = (message.toolCalls ?? []).some((call) => toolEditsFile(call.name, call.input, filePaths));
-    if (edited && lastUser) {
+    if (lastUser && messageEditsFile(message, filePaths)) {
       lastEdit = lastUser;
     }
   }
@@ -125,33 +175,48 @@ function findEditPrompt(messages: TranscriptMessage[], filePaths: string[]): str
 const READ_TOOLS = /^(read|grep|glob|search|ls|list|cat|head|tail|semanticsearch|codesearch)$/i;
 const EDIT_TOOLS = /^(write|edit|strreplace|multiedit|applypatch|delete|notebookedit|search_replace|editnotebook)$/i;
 
+const CONTENT_KEYS = ["contents", "content", "new_string", "old_string", "newText", "diff", "patch"];
+const PATH_KEY = /^(path|file|file_?path|file_?name|target_?file|notebook_?path|target_?notebook)$/i;
+const PATCH_HEADER = /^(?:\*\*\* (?:Add|Update|Delete) File: |(?:---|\+\+\+) (?:[ab]\/)?)(\S.*?)\s*$/gm;
+
+function messageEditsFile(message: TranscriptMessage, filePaths: string[]): boolean {
+  return (message.toolCalls ?? []).some((call) => toolEditsFile(call.name, call.input, filePaths));
+}
+
 function toolEditsFile(name: string, input: Record<string, unknown>, filePaths: string[]): boolean {
   if (READ_TOOLS.test(name)) {
     return false;
   }
-  if (!toolTouchesFile(input, filePaths)) {
-    return false;
-  }
-  if (EDIT_TOOLS.test(name)) {
-    return true;
-  }
-  return ["contents", "content", "new_string", "old_string", "newText", "diff", "patch"].some((key) => key in input);
+  const isEdit = EDIT_TOOLS.test(name) || CONTENT_KEYS.some((key) => key in input);
+  return collectStrings(input).some(([key, value]) => {
+    if (PATH_KEY.test(key)) {
+      return isEdit && isBlamedFile(value, filePaths);
+    }
+    // File contents can quote a patch, so only the patch itself counts.
+    if (CONTENT_KEYS.includes(key) && key !== "diff" && key !== "patch") {
+      return false;
+    }
+    return [...value.matchAll(PATCH_HEADER)].some((match) => isBlamedFile(match[1] ?? "", filePaths));
+  });
 }
 
-function toolTouchesFile(input: Record<string, unknown>, filePaths: string[]): boolean {
-  const values = collectStrings(input);
-  return values.some((value) => filePaths.some((filePath) => value.includes(filePath)));
+/** Only absolute paths may match by suffix: `packages/a/src/x.ts` is not `src/x.ts`. */
+function isBlamedFile(path: string, filePaths: string[]): boolean {
+  const normalized = path.replace(/\\/g, "/").replace(/^(\.\/)+/, "");
+  const absolute = /^(\/|[a-z]:\/)/i.test(normalized);
+  return filePaths.some((filePath) => normalized === filePath || (absolute && normalized.endsWith(`/${filePath}`)));
 }
 
-function collectStrings(value: unknown): string[] {
+/** Flattens a tool input to strings, each with its nearest object key. */
+function collectStrings(value: unknown, key = ""): Array<[key: string, value: string]> {
   if (typeof value === "string") {
-    return [value];
+    return [[key, value]];
   }
   if (Array.isArray(value)) {
-    return value.flatMap((entry) => collectStrings(entry));
+    return value.flatMap((entry) => collectStrings(entry, key));
   }
   if (value && typeof value === "object") {
-    return Object.values(value).flatMap((entry) => collectStrings(entry));
+    return Object.entries(value).flatMap(([childKey, entry]) => collectStrings(entry, childKey));
   }
   return [];
 }

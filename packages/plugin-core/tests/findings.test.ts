@@ -131,4 +131,25 @@ describe("finding and check output formatting", () => {
     expect(check.check_runs?.[0]?.conclusion).not.toBe("failure");
     expect(check.check_runs?.[0]?.output?.title).not.toBe("Crash reproduced");
   });
+
+  it("says the session is ambiguous and lists the candidates instead of naming a culprit", () => {
+    const { session: _session, sessionId: _sessionId, transcript: _transcript, ...located } = attribution;
+    const input = {
+      crash,
+      attribution: { ...located, culpritPrompt: "" as const, candidateSessionIds: ["session_a", "session_b"] },
+      branch: "main",
+      attemptId: "crashtrail-evt_checkout",
+    };
+
+    const finding = formatFinding(input);
+    expect(finding.body).toContain("ambiguous");
+    expect(finding.body).toContain("`session_a`, `session_b`");
+    expect(finding.body).not.toContain("attributed to Entire session");
+    expect(finding.body).not.toContain("Culprit prompt");
+    expect(finding.confidence).toBeLessThan(0.9);
+
+    const summary = formatCheck(input).check_runs?.[0]?.output?.summary;
+    expect(summary).toContain("Culprit session is ambiguous: session_a, session_b.");
+    expect(summary).not.toContain("undefined");
+  });
 });

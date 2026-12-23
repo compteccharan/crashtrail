@@ -179,4 +179,30 @@ describe("runCrashTrail", () => {
     expect(result.check.check_runs?.[0]?.output?.title).toBe("Crash did not reproduce");
     expect(result.check.check_suite.conclusion).toBe("success");
   });
+
+  it("reports an incomplete, neutral check when the repro has no exit code, even if the crash was printed", async () => {
+    const sandbox: SandboxRunner = {
+      async reproduce() {
+        return {
+          reproduced: true,
+          exitCode: null,
+          stdout: "",
+          stderr: "TypeError: Cannot read properties of undefined (reading 'length')",
+          runner: "daytona",
+        };
+      },
+    };
+
+    const result = await runCrashTrail(crash, {
+      blame,
+      entire: entireMock(),
+      sandbox,
+      options: { repoId: "repo_01TEST", repoPath: "/tmp/checkout", branch: "main", testCommand: "npm test" },
+    });
+
+    expect(result.check.check_suite.conclusion).toBe("neutral");
+    expect(result.check.check_runs?.[0]?.conclusion).toBe("neutral");
+    expect(result.check.check_runs?.[0]?.output?.title).toBe("Reproduction incomplete");
+    expect(result.finding.body).toContain("- Reproduction: incomplete (no exit code) via daytona");
+  });
 });

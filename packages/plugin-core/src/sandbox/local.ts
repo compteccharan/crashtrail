@@ -26,7 +26,7 @@ export class LocalSandboxRunner implements SandboxRunner {
       const timeoutMs = request.timeoutMs ?? 120_000;
       const { exitCode, stdout, stderr } = await runShell(request.command, worktree, request.env, timeoutMs);
       return {
-        reproduced: exitCode !== 0,
+        reproduced: exitCode !== null && exitCode !== 0,
         exitCode,
         stdout,
         stderr,
@@ -95,7 +95,7 @@ function runShell(
     child.on("close", (exitCode) => {
       clearTimeout(timer);
       if (timedOut) {
-        reject(new Error(`command timed out after ${timeoutMs}ms`));
+        resolve({ exitCode: null, stdout, stderr: `${stderr}\ncommand timed out after ${timeoutMs}ms`.trimStart() });
         return;
       }
       resolve({ exitCode, stdout, stderr });

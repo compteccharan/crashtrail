@@ -16,17 +16,18 @@ export function formatFinding(input: CrashReportInput): FindingComment {
   const { crash, attribution } = input;
   const prompt = attribution.culpritPrompt.trim();
   const body = [
-    `Sentry crash attributed to Entire session \`${attribution.sessionId}\`.`,
+    attribution.candidateSessionIds
+      ? "Sentry crash attributed to an Entire checkpoint, but the culprit session is ambiguous."
+      : `Sentry crash attributed to Entire session \`${attribution.sessionId}\`.`,
     "",
     `- File: \`${attribution.filePath}:${attribution.line}\``,
     `- Commit: \`${attribution.commitSha}\``,
     `- Checkpoint: \`${attribution.checkpoint.checkpointId}\``,
-    `- Agent: ${attribution.session.agent}`,
-    `- Culprit prompt: ${prompt || "(none recorded)"}`,
+    ...(attribution.candidateSessionIds
+      ? [`- Candidate sessions: ${attribution.candidateSessionIds.map((id) => `\`${id}\``).join(", ")}`]
+      : [`- Agent: ${attribution.session.agent}`, `- Culprit prompt: ${prompt || "(none recorded)"}`]),
     crash.exceptionType ? `- Exception: ${crash.exceptionType}: ${crash.exceptionValue ?? ""}`.trim() : undefined,
-    input.reproduction
-      ? `- Reproduction: ${input.reproduction.reproduced ? "failed as expected" : "did not fail"} via ${input.reproduction.runner}`
-      : "- Reproduction: not attempted",
+    `- Reproduction: ${describeReproduction(input.reproduction)}`,
   ]
     .filter((line): line is string => Boolean(line))
     .join("\n");
@@ -35,7 +36,7 @@ export function formatFinding(input: CrashReportInput): FindingComment {
     client_id: `crashtrail:${crash.issueId ?? crash.eventId ?? attribution.commitSha}:${attribution.filePath}:${attribution.line}`,
     body,
     severity: "high",
-    confidence: 0.9,
+    confidence: attribution.candidateSessionIds ? 0.5 : 0.9,
     location: {
       granularity: "line",
       file_path: attribution.filePath,
@@ -47,10 +48,7 @@ export function formatFinding(input: CrashReportInput): FindingComment {
 
 export function formatCheck(input: CrashReportInput): ReportChecksRequest {
   const now = (input.now ?? new Date()).toISOString();
-  const attempted = input.reproduction !== undefined;
-  const reproduced = input.reproduction?.reproduced === true;
-  const conclusion: CheckSuite["conclusion"] = !attempted ? "neutral" : reproduced ? "failure" : "success";
-  const title = !attempted ? "Reproduction not attempted" : reproduced ? "Crash reproduced" : "Crash did not reproduce";
+  const { conclusion, title } = checkOutcome(input.reproduction);
   const suite: CheckSuite = {
     key: "crashtrail",
     name: "CrashTrail",
@@ -70,7 +68,9 @@ export function formatCheck(input: CrashReportInput): ReportChecksRequest {
       title,
       summary: [
         `${input.attribution.filePath}:${input.attribution.line} last changed in ${input.attribution.commitSha}.`,
-        `Culprit session ${input.attribution.sessionId}.`,
+        input.attribution.candidateSessionIds
+          ? `Culprit session is ambiguous: ${input.attribution.candidateSessionIds.join(", ")}.`
+          : `Culprit session ${input.attribution.sessionId}.`,
         input.attribution.culpritPrompt ? `Prompt: ${input.attribution.culpritPrompt}` : "",
       ]
         .filter(Boolean)
@@ -82,6 +82,28 @@ export function formatCheck(input: CrashReportInput): ReportChecksRequest {
     check_suite: suite,
     check_runs: [run],
   };
+}
+
+function describeReproduction(reproduction: ReproduceResult | undefined): string {
+  if (!reproduction) {
+    return "not attempted";
+  }
+  if (reproduction.exitCode === null) {
+    return `incomplete (no exit code) via ${reproduction.runner}`;
+  }
+  return `${reproduction.reproduced ? "failed as expected" : "did not fail"} via ${reproduction.runner}`;
+}
+
+function checkOutcome(reproduction: ReproduceResult | undefined): { conclusion: CheckSuite["conclusion"]; title: string } {
+  if (!reproduction) {
+    return { conclusion: "neutral", title: "Reproduction not attempted" };
+  }
+  if (reproduction.exitCode === null) {
+    return { conclusion: "neutral", title: "Reproduction incomplete" };
+  }
+  return reproduction.reproduced
+    ? { conclusion: "failure", title: "Crash reproduced" }
+    : { conclusion: "success", title: "Crash did not reproduce" };
 }
 
 export function formatFixTrailTitle(crash: ParsedCrash, attribution: CulpritAttribution): string {

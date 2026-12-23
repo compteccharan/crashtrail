@@ -89,7 +89,7 @@ export class DaytonaSandboxRunner implements SandboxRunner {
       const logs = processLogs(result);
       const exitCode = processExitCode(result);
       return {
-        reproduced: exitCode !== 0,
+        reproduced: exitCode !== null && exitCode !== 0,
         exitCode,
         stdout: logs.stdout,
         stderr: logs.stderr,

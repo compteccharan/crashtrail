@@ -49,7 +49,7 @@ export async function runCrashTrail(crash: ParsedCrash, deps: CrashTrailDeps): P
   });
   const reproduction: ReproduceResult = {
     ...raw,
-    reproduced: raw.exitCode !== 0 && crashAppearsInOutput(crash, raw.stdout, raw.stderr),
+    reproduced: raw.exitCode !== null && raw.exitCode !== 0 && crashAppearsInOutput(crash, raw.stdout, raw.stderr),
   };
   const attemptId = `crashtrail-${crash.eventId ?? crash.issueId ?? attribution.commitSha}`;
   const finding = formatFinding({

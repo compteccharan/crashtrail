@@ -90,6 +90,10 @@ Daytona picks the install command from the lockfile at the repository root: `pnp
 
 `issue.created` payloads often omit stack frames. Prefer `error.created` when the Sentry plan includes it. If an issue payload has no frames, attribution cannot start until frames are available.
 
+If the test command never returns an exit code (it timed out or was killed), the run is incomplete: the check is `neutral` with the title "Reproduction incomplete", not reproduced and not a success.
+
+When a checkpoint has several sessions and no single prompt mentions the blamed file, the culprit is the only session whose transcript edits that file. If none or several do, the finding and check say the session is ambiguous and list the candidates.
+
 ## Tests
 
 `npm test` covers:
