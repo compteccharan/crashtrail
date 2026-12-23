@@ -2,6 +2,13 @@
 
 CrashTrail takes a Sentry crash and finds the agent session that wrote the broken line. It runs `git blame` on the crashing frame at the deployed commit, looks up that commit's [Entire](https://entire.io) checkpoint, and gets the prompt and transcript behind it. Then it reruns your test command at that commit and reports back to Entire as a finding and a check. It can also open a Fix Trail.
 
+## Live demo
+
+- Dashboard: https://crashtrail.vercel.app
+- Demo target API: https://crashtrail-demo-target.vercel.app ([health check](https://crashtrail-demo-target.vercel.app/health))
+
+Open the Playground on the dashboard and hit "Trigger Live Crash" to watch a run go through the pipeline against the deployed demo target.
+
 ## Layout
 
 | Path | What it is |
