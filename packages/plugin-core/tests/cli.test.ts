@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createCrashTrailRuntime } from "../src/runtime.js";
 import type { PluginConfig } from "../src/config.js";
 import type { ReproduceRequest, SandboxRunner } from "../src/sandbox/types.js";
@@ -9,6 +9,8 @@ const CORE = "https://core.test";
 const REGION = "https://region.test";
 
 describe("CLI runtime wiring", () => {
+  afterEach(() => vi.restoreAllMocks());
+
   it("runs the attribution pipeline and reuses the Entire clients across crashes", async () => {
     const repo = createGitRepoWithBug();
     const entire = fakeEntire(repo.commitSha, repo.filePath);
@@ -69,6 +71,37 @@ describe("CLI runtime wiring", () => {
     await runtime.handleSentry(crashAt("evt_1", repo.originalPath, repo.originalLine));
 
     expect(reproductions[0]?.commitSha).toBe(repo.commitSha);
+  });
+
+  it("reports the repository path when the build reports a package-relative one", async () => {
+    const repo = createGitRepoWithBug("apps/demo-target/src/checkout.ts");
+    const entire = fakeEntire(repo.commitSha, repo.filePath);
+    const sandbox: SandboxRunner = {
+      async reproduce() {
+        return { reproduced: true, exitCode: 1, stdout: "", stderr: "TypeError: boom", runner: "local" };
+      },
+    };
+    const runtime = createCrashTrailRuntime(configFor(repo.repoPath), { fetch: entire.fetch, sandbox });
+
+    await runtime.handleSentry(crashAt("evt_1", "src/checkout.ts", repo.line));
+
+    const check = entire.calls.find((call) => call.request.endsWith("/check-runs"));
+    expect(JSON.stringify(check?.body)).toContain(`${repo.filePath}:${repo.line} last changed in ${repo.commitSha}`);
+  });
+
+  it("logs and skips a crash whose file is not in the deployed revision", async () => {
+    const repo = createGitRepoWithBug("apps/demo-target/src/checkout.ts");
+    const entire = fakeEntire(repo.commitSha, repo.filePath);
+    const reproduce = vi.fn<SandboxRunner["reproduce"]>();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const runtime = createCrashTrailRuntime(configFor(repo.repoPath), { fetch: entire.fetch, sandbox: { reproduce } });
+
+    await runtime.handleSentry(crashAt("evt_1", "src/missing.ts", 1));
+
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn.mock.calls[0]?.[0]).toMatch(/evt_1.*src\/missing\.ts.*skipping attribution/);
+    expect(entire.calls).toEqual([]);
+    expect(reproduce).not.toHaveBeenCalled();
   });
 });
 

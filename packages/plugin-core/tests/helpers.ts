@@ -1,7 +1,7 @@
 import { generateKeyPairSync, sign, type KeyObject } from "node:crypto";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { execFileSync } from "node:child_process";
 import type { GitBlame } from "../src/attribution/blame.js";
 import { base64UrlEncode, sha256Base64Url } from "../src/crypto.js";
@@ -43,7 +43,7 @@ export function signDeliveryJwt(options: {
 }
 
 /** Blames every line on one commit, without a repository. */
-export function fakeBlame(commitSha: string, content = ""): GitBlame {
+export function fakeBlame(commitSha: string, content = "", files = ["src/checkout.ts"]): GitBlame {
   return {
     async resolveCommit() {
       return undefined;
@@ -52,7 +52,7 @@ export function fakeBlame(commitSha: string, content = ""): GitBlame {
       return commitSha;
     },
     async listFiles() {
-      return new Set();
+      return new Set(files);
     },
     async blame(filePath, line) {
       return { commitSha, filePath, line, content };
@@ -80,7 +80,7 @@ export function createGitRepoWithBug(filePath = "src/checkout.ts"): {
     "}",
     "",
   ].join("\n");
-  execFileSync("mkdir", ["-p", "src"], { cwd: repoPath });
+  mkdirSync(dirname(join(repoPath, filePath)), { recursive: true });
   writeFileSync(join(repoPath, filePath), source);
   execFileSync("git", ["add", filePath], { cwd: repoPath });
   execFileSync("git", ["commit", "-m", "Add checkout helper"], { cwd: repoPath });

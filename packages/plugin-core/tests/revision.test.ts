@@ -1,8 +1,9 @@
 import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { LocalGitBlame } from "../src/attribution/blame.js";
+import { UnresolvedFramePathError } from "../src/attribution/frame-path.js";
 import { attributeCrash, type AttributionDeps } from "../src/attribution/pipeline.js";
 import { loadConfig } from "../src/config.js";
 import { formatCheck, formatFinding } from "../src/report/format.js";
@@ -166,6 +167,90 @@ describe("blaming the deployed revision", () => {
     writeFileSync(file, readFileSync(file, "utf8").replace("Math.max(items.length, 1)", "2"));
     const attribution = await attribute(repo, crashFor(repo));
     expect(attribution.commitSha).toBe(repo.head);
+  });
+});
+
+describe("resolving the frame path at the deployed revision", () => {
+  const NESTED = "apps/demo-target/src/checkout.ts";
+
+  /** Commits copies of the crashing file, so any of them could be blamed. */
+  function repoWith(...files: [string, ...string[]]) {
+    const repo = createGitRepoWithBug(files[0]);
+    const git = (...args: string[]) => execFileSync("git", args, { cwd: repo.repoPath, encoding: "utf8" }).trim();
+    const source = readFileSync(join(repo.repoPath, repo.filePath), "utf8");
+    for (const file of files.slice(1)) {
+      mkdirSync(dirname(join(repo.repoPath, file)), { recursive: true });
+      writeFileSync(join(repo.repoPath, file), source);
+    }
+    if (files.length > 1) {
+      git("add", ".");
+      git("commit", "-m", "Add more files");
+    }
+    const deployed = git("rev-parse", "HEAD");
+    return { ...repo, git, deployed, head: deployed };
+  }
+
+  it("prefers the exact path over files that end with it", async () => {
+    const repo = repoWith("src/checkout.ts", NESTED, "apps/web/src/checkout.ts");
+    const attribution = await attribute(repo, crashFor(repo, repo.deployed, "src/checkout.ts"));
+    expect(attribution.filePath).toBe("src/checkout.ts");
+  });
+
+  it.each(["src/checkout.ts", "./src/checkout.ts", "/var/task/src/checkout.ts"])(
+    "reports the only file that ends with %s",
+    async (filename) => {
+      const repo = repoWith(NESTED, "apps/other/mysrc/checkout.ts");
+      const crash = crashFor(repo, repo.deployed, filename);
+      const attribution = await attribute(repo, crash);
+      expect(attribution.filePath).toBe(NESTED);
+      expect(attribution.commitSha).toBe(repo.commitSha);
+
+      const input = { crash, attribution, branch: "main", attemptId: "attempt" };
+      const finding = formatFinding(input);
+      expect(finding.location.file_path).toBe(NESTED);
+      expect(finding.body).toContain(`- File: \`${NESTED}:${repo.line}\``);
+      expect(formatCheck(input).check_runs?.[0]?.output?.summary).toContain(`${NESTED}:${repo.line} last changed`);
+    },
+  );
+
+  it("searches the deployed revision, not files added later", async () => {
+    const repo = repoWith(NESTED);
+    mkdirSync(join(repo.repoPath, "apps/web/src"), { recursive: true });
+    writeFileSync(join(repo.repoPath, "apps/web/src/checkout.ts"), "later\n");
+    repo.git("add", ".");
+    repo.git("commit", "-m", "Add another checkout");
+    const attribution = await attribute(repo, crashFor(repo, repo.deployed, "src/checkout.ts"));
+    expect(attribution.filePath).toBe(NESTED);
+  });
+
+  it("does not guess when several files end with the frame path", async () => {
+    const repo = repoWith(NESTED, "apps/web/src/checkout.ts");
+    const attempt = attribute(repo, crashFor(repo, repo.deployed, "src/checkout.ts"));
+    await expect(attempt).rejects.toBeInstanceOf(UnresolvedFramePathError);
+    await expect(attempt).rejects.toThrow(/2 files.*apps\/demo-target\/src\/checkout\.ts.*apps\/web\/src\/checkout\.ts/);
+  });
+
+  it.each(["checkout.ts", "./checkout.ts", "/app/checkout.ts"])(
+    "does not guess from the bare filename in %s, even when only one file has that name",
+    async (filename) => {
+      const repo = repoWith(NESTED);
+      const attempt = attribute(repo, crashFor(repo, repo.deployed, filename));
+      await expect(attempt).rejects.toBeInstanceOf(UnresolvedFramePathError);
+      await expect(attempt).rejects.toThrow(/"checkout\.ts".*no folder/);
+    },
+  );
+
+  it("still matches a bare filename exactly at the repository root", async () => {
+    const repo = repoWith("checkout.ts", NESTED);
+    const attribution = await attribute(repo, crashFor(repo, repo.deployed, "checkout.ts"));
+    expect(attribution.filePath).toBe("checkout.ts");
+  });
+
+  it("does not match a partial folder name", async () => {
+    const repo = repoWith("apps/demo-target/mysrc/checkout.ts");
+    const attempt = attribute(repo, crashFor(repo, repo.deployed, "src/checkout.ts"));
+    await expect(attempt).rejects.toBeInstanceOf(UnresolvedFramePathError);
+    await expect(attempt).rejects.toThrow(/no file.*src\/checkout\.ts/);
   });
 });
 
