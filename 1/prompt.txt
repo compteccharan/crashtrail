@@ -1,0 +1,24 @@
+Hey, the Convex backend for the dashboard is in apps/dashboard/convex now, nice. Next can you build the frontend on top of it? React + Vite + Tailwind in apps/dashboard.
+
+The look I want is a high-craft developer tool, inspired by Once UI, Linear and Entire: crisp typography, subtle borders, calm neutral colours, monospace trace cards. Please no generic AI-slop gradients, glows or purple neon. Dark by default with a light mode toggle is good.
+
+Pages / tabs:
+
+1. Incidents (the landing view). It must never show a blank screen: show the real seeded CrashTrail incidents right away. If Convex isn't configured or hasn't loaded yet, fall back to the same seed data bundled in the frontend (reuse convex/lib/seedData.ts if you can). Clicking an incident opens a full trace visualization, step by step:
+   Sentry Error -> Stack Frame & git blame -> Entire Commit & Trail #31 -> Checkpoint & Culprit Cursor Prompt -> Sandbox Repro -> Fix Trail Proposal
+   Show the real commit SHAs, checkpoint IDs, culprit prompt, repro output, diagnosis and proposed diff as they are in the seed. Where something is missing (like the guest checkout has no Sentry issue yet) or labelled as a proposal / local repro, show that honestly.
+
+2. Playground: "Trigger Live Crash". Pick a scenario (VIP Coupon Missing Discount or Guest Checkout Null Timezone), click Trigger Live Crash, and watch the pipeline light up step by step in real time from the Convex crashRuns row (triggered -> sentry_caught -> blamed -> checkpoint_found -> reproduced -> fix_ready), showing the unique runId. Use triggerLiveCrash and subscribe to playground.getRun. Show whether the run was live or simulated, and each step's source (live / seeded / simulated). If Convex isn't connected, run the same steps locally as a simulated animation so the playground still works.
+
+3. Plugin: a standalone plugin tab showing how packages/plugin-core runs 100% independently as an Entire + Sentry plugin, with install/env instructions and the webhook endpoints (GET /health, POST /webhooks/entire, POST /webhooks/sentry), taken from packages/plugin-core/README.md. The point is to prove the plugin has zero coupling to the dashboard.
+
+4. A small WorkOS sign-in button/slot in the header that is non-blocking, so judges can use everything without logging in. No real auth needed, just don't gate anything.
+
+Other stuff:
+- responsive enough to look good on a laptop and a phone
+- VITE_CONVEX_URL from env, plus a .env.example with names only, no secrets
+- keep the Convex backend working; small backend additions are ok if the UI needs them
+- unit tests for the frontend logic (vitest, React Testing Library is fine), and npm test, npm run typecheck and npm run build should all pass
+- add a short README for apps/dashboard on how to run it
+
+Don't commit or push. Thanks!
