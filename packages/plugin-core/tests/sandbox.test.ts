@@ -114,6 +114,9 @@ describe("sandbox runners", () => {
         if (body.shellCommand.includes("git clone")) {
           return jsonResponse({ exitCode: 0, stdout: "cloned", stderr: "" });
         }
+        if (body.shellCommand !== "npm test") {
+          return jsonResponse({ exitCode: 0, stdout: "installed", stderr: "" });
+        }
         return jsonResponse({
           exitCode: 1,
           stdout: "TypeError: Cannot read properties of undefined",

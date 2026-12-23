@@ -74,6 +74,7 @@ function createPipelineDeps(config: PluginConfig, deps: CrashTrailRuntimeDeps): 
       repoPath,
       branch: config.branch,
       testCommand: config.testCommand,
+      setupCommand: config.setupCommand,
       trailNumber: config.trailNumber,
       openFixTrail: config.openFixTrail,
     },

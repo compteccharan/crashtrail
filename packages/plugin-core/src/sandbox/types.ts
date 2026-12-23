@@ -1,5 +1,10 @@
 export type ReproduceRequest = {
   command: string;
+  /**
+   * Runs in a fresh clone before `command`. Defaults to an install picked from the lockfile.
+   * The local runner ignores it because it links the checkout's installed `node_modules`.
+   */
+  setupCommand?: string;
   cwd?: string;
   cloneUrl?: string;
   cloneToken?: string;

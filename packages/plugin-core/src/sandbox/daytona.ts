@@ -1,4 +1,5 @@
 import type { FetchLike } from "../http.js";
+import { DEFAULT_SETUP_COMMAND } from "./setup.js";
 import type { ReproduceRequest, ReproduceResult, SandboxRunner } from "./types.js";
 
 export type DaytonaSandboxRunnerOptions = {
@@ -65,7 +66,7 @@ export class DaytonaSandboxRunner implements SandboxRunner {
         throw new Error("Daytona sandbox did not return toolbox_proxy_url");
       }
 
-      const setup = await this.exec(
+      const clone = await this.exec(
         toolbox,
         sandbox.id,
         cloneCommand(request.cloneUrl, request.commitSha),
@@ -73,11 +74,16 @@ export class DaytonaSandboxRunner implements SandboxRunner {
         request.timeoutMs,
         cloneEnv(request.cloneUrl, request.cloneToken),
       );
-      const setupExit = processExitCode(setup);
-      if (setupExit !== 0) {
-        const detail = processLogs(setup).stderr || processLogs(setup).stdout || `exit ${setupExit}`;
-        throw new Error(`Daytona clone or checkout failed: ${detail}`);
-      }
+      assertSucceeded(clone, "clone or checkout");
+
+      const setup = await this.exec(
+        toolbox,
+        sandbox.id,
+        request.setupCommand ?? DEFAULT_SETUP_COMMAND,
+        SANDBOX_REPO_DIR,
+        request.timeoutMs,
+      );
+      assertSucceeded(setup, "dependency setup");
 
       const result = await this.exec(toolbox, sandbox.id, request.command, SANDBOX_REPO_DIR, request.timeoutMs);
       const logs = processLogs(result);
@@ -174,6 +180,16 @@ function cloneEnv(cloneUrl: string, token: string | undefined): Record<string, s
     GIT_CONFIG_KEY_0: `http.${cloneUrl}.extraHeader`,
     GIT_CONFIG_VALUE_0: `Authorization: Bearer ${token}`,
   };
+}
+
+function assertSucceeded(result: ProcessResult, step: string): void {
+  const exitCode = processExitCode(result);
+  if (exitCode === 0) {
+    return;
+  }
+  const logs = processLogs(result);
+  const status = exitCode === null ? "no exit code (it may have timed out)" : `exit ${exitCode}`;
+  throw new Error(`Daytona ${step} failed: ${logs.stderr || logs.stdout || status}`);
 }
 
 function processExitCode(result: ProcessResult): number | null {

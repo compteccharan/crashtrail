@@ -11,6 +11,8 @@ export type CrashTrailOptions = {
   repoPath: string;
   branch: string;
   testCommand: string;
+  /** Replaces lockfile-based dependency install in the Daytona runner. */
+  setupCommand?: string;
   trailNumber?: number;
   openFixTrail?: boolean;
 };
@@ -39,6 +41,7 @@ export async function runCrashTrail(crash: ParsedCrash, deps: CrashTrailDeps): P
   const source = await deps.entire.cloneSource(deps.options.repoId);
   const raw = await deps.sandbox.reproduce({
     command: deps.options.testCommand,
+    setupCommand: deps.options.setupCommand,
     cwd: deps.options.repoPath,
     commitSha: attribution.commitSha,
     cloneUrl: source.cloneUrl,

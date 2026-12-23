@@ -26,6 +26,7 @@ describe("CLI runtime wiring", () => {
     expect(reproductions).toEqual([
       {
         command: "npm test",
+        setupCommand: "make deps",
         cwd: repo.repoPath,
         commitSha: repo.commitSha,
         cloneUrl: "https://git.test/acme/checkout.git",
@@ -61,6 +62,7 @@ function configFor(repoPath: string): PluginConfig {
     repoPath,
     repoId: "repo_01TEST",
     testCommand: "npm test",
+    setupCommand: "make deps",
     sentryClientSecret: "sentry-secret",
     port: 0,
     branch: "main",

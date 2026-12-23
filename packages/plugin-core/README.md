@@ -29,7 +29,7 @@ openssl genpkey -algorithm ed25519 -out plugin-key.pem
 openssl pkey -in plugin-key.pem -pubout
 ```
 
-Copy `.env.example` to `.env` and fill in values. Do not commit `.env` or `plugin-key.pem`.
+Copy `.env.example` to `.env` and fill in values. The CLI loads `.env` from the directory you start it in (Node 20.12 or later); variables already set in the environment take precedence. Do not commit `.env` or `plugin-key.pem`.
 
 Register these plugin permissions:
 
@@ -48,8 +48,6 @@ Subscribe the webhook URL to event groups `ref`, `trail_change`, and `trail_chan
 npm run typecheck
 npm test
 npm run build
-ENTIRE_PLUGIN_PRIVATE_KEY_PATH=./plugin-key.pem \
-SENTRY_CLIENT_SECRET=... \
 npm start
 ```
 
@@ -86,7 +84,9 @@ import { createSandboxRunner } from "@crashtrail/plugin-core";
 const sandbox = createSandboxRunner({ repoPath: process.env.CRASHTRAIL_REPO_PATH });
 ```
 
-The local runner checks out the blamed commit in an isolated git worktree. The Daytona runner clones the installation repository, checks out that commit, and always destroys the sandbox.
+The local runner checks out the blamed commit in an isolated git worktree. The Daytona runner clones the installation repository, checks out that commit, installs dependencies, runs the test command, and always destroys the sandbox.
+
+Daytona picks the install command from the lockfile at the repository root: `pnpm-lock.yaml`, `yarn.lock`, `bun.lock`/`bun.lockb`, then `package-lock.json`/`npm-shrinkwrap.json` (`npm ci`). Without a lockfile it runs `npm install`, and without a root `package.json` it installs nothing. Set `CRASHTRAIL_SETUP_COMMAND` to override this, for example when the package lives in a subdirectory. If setup fails, the run errors and no reproduction is reported.
 
 `issue.created` payloads often omit stack frames. Prefer `error.created` when the Sentry plan includes it. If an issue payload has no frames, attribution cannot start until frames are available.
 
@@ -99,4 +99,5 @@ The local runner checks out the blamed commit in an isolated git worktree. The D
 - end-to-end Sentry frame → git blame → checkpoint → culprit session attribution
 - finding and check payload formatting
 - local and Daytona crash reproduction at the culprit commit
+- Daytona dependency setup and CLI `.env` loading
 - `runCrashTrail` wiring, webhook body limits, and CLI pipeline startup

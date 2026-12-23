@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 import { loadConfig } from "./config.js";
+import { loadDotEnv } from "./env-file.js";
 import { createCrashTrailRuntime } from "./runtime.js";
 
+loadDotEnv();
 const config = loadConfig();
 const runtime = createCrashTrailRuntime(config);
 
