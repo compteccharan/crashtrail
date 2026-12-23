@@ -1,0 +1,29 @@
+{
+  "name": "@crashtrail/dashboard",
+  "version": "0.1.0",
+  "private": true,
+  "description": "CrashTrail dashboard: Convex backend for incidents and the live crash playground",
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "convex dev",
+    "codegen": "convex codegen",
+    "seed": "convex run seed:seed",
+    "typecheck": "tsc -p convex/tsconfig.json && tsc -p tsconfig.test.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "convex": "^1.52.0"
+  },
+  "devDependencies": {
+    "@edge-runtime/vm": "^5.0.0",
+    "@types/node": "^22.20.8",
+    "convex-test": "^0.0.76",
+    "typescript": "^5.9.3",
+    "vite": "^8.4.5",
+    "vitest": "^5.1.2"
+  }
+}
