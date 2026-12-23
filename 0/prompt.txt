@@ -1,0 +1,12 @@
+Hey, the Entire review on our plugin core came back with a bunch of findings, and I want you to fix all of them before we go further. Please read the full list first, it's in /workspace/crashtrail-notes/findings30-before.txt (19 findings from Code review, Security review and Slop). Fix every one of them properly, not just on the surface.
+
+The big ones I care about most:
+- The Daytona runner has to actually work. The pipeline should give it the repo clone URL (and a token if needed), and it should create the sandbox, check out the culprit commit, run the tests there, and always clean the sandbox up, even if waiting for it to start fails. Don't ignore a failed clone or checkout.
+- Reproducing should happen at the blamed culprit commit, in an isolated git worktree (or the sandbox), never on whatever is checked out right now. And a random failing test shouldn't get labelled "Crash reproduced". Tie the result to the actual crash, like the error type or message from the Sentry event showing up in the output, and if there was no real reproduction attempt the check shouldn't say it failed as "Crash reproduced".
+- Put a size limit on webhook request bodies (1 MB is fine), reject big Content-Length up front, and return 413.
+- Don't pass the plugin's secrets to the test command. Give child processes only a small allowlisted env like PATH, HOME and CI.
+- On timeout, kill the whole process group, not just the shell.
+
+Then go through the rest of the list too: the blame path/line for older commits, picking the prompt that actually edited the file instead of one that just read it, repo-relative paths for container paths like /app/src/..., the createTrail fallback endpoint, unused code, and wiring the CLI/server so it really runs the attribution pipeline. Also add the missing tests, especially the negative webhook cases (bad signature, wrong audience, body hash mismatch, untrusted issuer, expired token, bad Sentry HMAC) and tests for runCrashTrail and the runners.
+
+Run npm test and npm run typecheck at the end and make sure both pass. Don't commit or push, I'll do that. Thanks!
