@@ -1,0 +1,40 @@
+Hey, next up for CrashTrail is the dashboard backend. We're on a new branch feat/convex-dashboard stacked on feat/demo-target. Can you set up the Convex backend for it in apps/dashboard?
+
+Quick recap: CrashTrail is our Entire + Sentry plugin (packages/plugin-core). When Sentry catches a crash, it blames the stack frame, finds the Entire commit + checkpoint behind that line, pulls out the Cursor prompt that caused it, reproduces it in a sandbox, and proposes a Fix Trail. The dashboard should show that whole story, plus a live playground where you trigger a crash and watch the pipeline run.
+
+What I'd like in apps/dashboard/convex/:
+
+1. Schema with three tables:
+   - incidents: crash title, scenario key, Sentry issue id + event id (optional, only if we really have one), error type/message, stack frame file + line, blamed commit SHA + message, Entire checkpoint id, Entire Trail URL, culprit Cursor prompt, a short culprit session transcript snippet, repro status + output, root-cause diagnosis, fix proposal (summary + diff), and a status timeline with these steps in order: triggered, sentry_caught, blamed, checkpoint_found, reproduced, fix_ready.
+   - crashRuns: live playground runs with a runId, scenario, mode (live or simulated), current step, and the step updates with timestamps, so the UI can stream them in real time.
+   - crashPatterns: recurring bug patterns (a key, title, description, how many times seen, linked scenarios), used for Supermemory-backed recall.
+
+2. A seed mutation with REAL data only, please don't make up any IDs. Here's what I verified from our repo:
+   - Trail for the demo target: https://entire.com/gh/compteccharan/-/trails/31 (Trail #31, branch feat/demo-target, PR https://github.com/compteccharan/crashtrail/pull/2)
+   - VIP coupon crash:
+     - TypeError: Cannot read properties of undefined (reading 'type') on POST /checkout/apply-coupon
+     - frame apps/demo-target/src/checkout.ts line 16: const type = coupon.discount.type;
+     - blamed commit 8e8a7852e2fbb2fc11d3335c98571573b1da9902 "Add coupon discount endpoint with demo crash on missing discount"
+     - Entire checkpoint 01MAGG86728C9T65FZ8CQF18B0
+     - culprit prompt is the full text of /workspace/crashtrail-notes/session2b-prompt.txt (copy it in exactly)
+     - when I fired it live just now, Sentry recorded it as issue CRASHTRAIL-DEMO-1, event 7d87ff87513c4921909b6cb6b197b3c5 (https://charancodes.sentry.io/issues/CRASHTRAIL-DEMO-1)
+   - Guest checkout timezone crash:
+     - TypeError: Cannot read properties of undefined (reading 'timezone') on POST /invoices/format-customer
+     - frame apps/demo-target/src/invoices.ts line 24: const timeZone = customer.billingProfile.timezone.trim();
+     - blamed commit eb3eaed1933a21af37099ca016496151b0a40bb0 "Add customer invoice formatter with demo crash on guest checkouts"
+     - Entire checkpoint 01MAGGBYB36CWJ5973Z3050C4P
+     - culprit prompt is the full text of /workspace/crashtrail-notes/session2c-prompt.txt
+     - we haven't sent this one to Sentry live, so leave its Sentry issue/event ids empty instead of inventing them
+   Transcript snippets can be short quotes from those same prompts. For repro output and fix proposals, write honest descriptions based on the actual code (e.g. the fix is guarding coupon.discount / customer.billingProfile), and label the fix as a proposal.
+   Make the seed idempotent, and add a query that lists incidents so the UI has data right away.
+
+3. Live action triggerLiveCrash({ scenario }): makes a fresh runId, creates a crashRuns row, then moves it through the steps one by one, patching the row after each step so the UI updates live.
+   - It should call the demo target at DEMO_TARGET_URL (a Convex env var) with the scenario's crash payload and that runId, and record the HTTP status it got back.
+   - If DEMO_TARGET_URL isn't set or isn't reachable, fall back cleanly to simulated step progression (mark mode as simulated) so the playground still works for judges.
+   - After the crash, fill in the blamed commit/checkpoint from the seeded incident for that scenario.
+
+4. Optional AI bits, both must degrade gracefully: if SUPERMEMORY_API_KEY is set, store/recall crash patterns from Supermemory; if GEMINI_API_KEY is set, generate a short root-cause summary. If they're not set, just use the seeded pattern/diagnosis. Nothing should crash without keys.
+
+Also add a minimal package.json for apps/dashboard with convex as a dependency (the UI comes in the next session, so no React yet), a .env.example with the variable names only (no real values), and make sure convex/_generated is fine to commit or regenerate. Add unit tests for the pure logic (step progression, scenario payloads, fallback decisions) with vitest if you can.
+
+Don't put any secrets in the repo. Run the tests and typecheck, and don't commit or push. Thanks!
