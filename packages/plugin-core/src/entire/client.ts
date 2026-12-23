@@ -72,11 +72,13 @@ export class EntireApiClient {
   }
 
   async getCheckpoint(repoId: string, checkpointId: string): Promise<CheckpointInfo> {
-    return this.regionGet(
+    const body = await this.regionGet<CheckpointInfo & { checkpoint?: CheckpointInfo | null }>(
       repoId,
       { contents: "read" },
       `/api/v1/repos/${encodeURIComponent(repoId)}/checkpoints/${encodeURIComponent(checkpointId)}`,
     );
+    // The API wraps the checkpoint as { checkpoint_id, branches, checkpoint }; a bare checkpoint is accepted too.
+    return body.checkpoint ?? body;
   }
 
   async getCheckpointTranscript(repoId: string, checkpointId: string): Promise<CheckpointTranscriptResponse> {
