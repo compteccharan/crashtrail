@@ -1,9 +1,11 @@
 import { spawn } from "node:child_process";
-import { existsSync, lstatSync, mkdtempSync, rmSync, symlinkSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
+import { realpath } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
+import { copyDependencies } from "./dependencies.js";
 import { sandboxEnv } from "./env.js";
 import type { ReproduceRequest, ReproduceResult, SandboxRunner } from "./types.js";
 
@@ -23,6 +25,7 @@ export class LocalSandboxRunner implements SandboxRunner {
 
     const worktree = await addWorktree(repoPath, request.commitSha);
     try {
+      await copyDependencies(await repoRoot(repoPath), worktree);
       const timeoutMs = request.timeoutMs ?? 120_000;
       const { exitCode, stdout, stderr } = await runShell(request.command, worktree, request.env, timeoutMs);
       return {
@@ -44,12 +47,12 @@ async function addWorktree(repoPath: string, commitSha: string): Promise<string>
   await execFileAsync("git", ["-C", repoPath, "worktree", "add", "--detach", worktree, commitSha], {
     encoding: "utf8",
   });
-  // Symlink targets resolve from the link's directory, so a relative repoPath would point back into the worktree.
-  const modules = resolve(repoPath, "node_modules");
-  if (existsSync(modules) && !existsSync(join(worktree, "node_modules"))) {
-    symlinkSync(modules, join(worktree, "node_modules"), lstatSync(modules).isDirectory() ? "dir" : "file");
-  }
   return worktree;
+}
+
+async function repoRoot(repoPath: string): Promise<string> {
+  const { stdout } = await execFileAsync("git", ["-C", repoPath, "rev-parse", "--show-toplevel"], { encoding: "utf8" });
+  return realpath(stdout.replace(/\r?\n$/, ""));
 }
 
 async function removeWorktree(repoPath: string, worktree: string): Promise<void> {

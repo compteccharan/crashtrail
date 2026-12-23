@@ -1,7 +1,15 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join, relative } from "node:path";
 import { describe, expect, it } from "vitest";
 import { DaytonaSandboxRunner } from "../src/sandbox/daytona.js";
 import { LocalSandboxRunner } from "../src/sandbox/local.js";
@@ -28,7 +36,7 @@ describe("sandbox runners", () => {
     expect(result.exitCode).toBe(1);
   });
 
-  it("links installed dependencies when the repo path is '.'", async () => {
+  it("provides installed dependencies when the repo path is '.'", async () => {
     const repo = createGitRepoWithBug();
     mkdirSync(join(repo.repoPath, "node_modules", "dep"), { recursive: true });
     writeFileSync(join(repo.repoPath, "node_modules", "dep", "index.js"), "module.exports = 1;\n");
@@ -46,6 +54,72 @@ describe("sandbox runners", () => {
     } finally {
       process.chdir(previous);
     }
+  });
+
+  it("resolves workspace imports to the culprit commit's source", async () => {
+    const { repoPath, culprit } = createWorkspaceRepo();
+    const result = await new LocalSandboxRunner(repoPath).reproduce({
+      command: "node packages/app/index.js",
+      commitSha: culprit,
+    });
+    expect(result).toMatchObject({ exitCode: 0, stdout: "culprit\n", stderr: "" });
+    // The original checkout still runs its own source.
+    expect(execFileSync("node", ["packages/app/index.js"], { cwd: repoPath, encoding: "utf8" })).toBe("head\n");
+  });
+
+  it("points absolute and package-level workspace links inside the worktree", async () => {
+    const { repoPath, culprit } = createWorkspaceRepo();
+    rmSync(join(repoPath, "node_modules", "@acme", "lib"));
+    const scope = join(repoPath, "packages", "app", "node_modules", "@acme");
+    mkdirSync(scope, { recursive: true });
+    symlinkSync(join(repoPath, "packages", "lib"), join(scope, "lib"), "dir");
+
+    const result = await new LocalSandboxRunner(repoPath).reproduce({
+      command: "node packages/app/index.js",
+      commitSha: culprit,
+    });
+    expect(result).toMatchObject({ exitCode: 0, stdout: "culprit\n", stderr: "" });
+  });
+
+  it("keeps relative links to packages outside the repository working", async () => {
+    const repo = createGitRepoWithBug();
+    const external = mkdtempSync(join(tmpdir(), "crashtrail-external-"));
+    writeFileSync(join(external, "index.js"), "module.exports = 'external';\n");
+    const modules = join(repo.repoPath, "node_modules");
+    mkdirSync(modules);
+    // Nested deeper than the worktree root, so the link text only works from the original location.
+    const nested = join(modules, "@acme");
+    mkdirSync(nested);
+    symlinkSync(relative(realpathSync(nested), realpathSync(external)), join(nested, "external"), "dir");
+
+    const previousTmp = process.env.TMPDIR;
+    process.env.TMPDIR = mkdtempSync(join(tmpdir(), "crashtrail-tmp-"));
+    try {
+      const result = await new LocalSandboxRunner(repo.repoPath).reproduce({
+        command: "node -p \"require('@acme/external')\"",
+        commitSha: repo.commitSha,
+      });
+      expect(result).toMatchObject({ exitCode: 0, stdout: "external\n" });
+    } finally {
+      if (previousTmp === undefined) {
+        delete process.env.TMPDIR;
+      } else {
+        process.env.TMPDIR = previousTmp;
+      }
+    }
+  });
+
+  it("does not let the command modify the checkout's installed dependencies", async () => {
+    const repo = createGitRepoWithBug();
+    const dep = join(repo.repoPath, "node_modules", "dep.js");
+    mkdirSync(join(repo.repoPath, "node_modules"));
+    writeFileSync(dep, "original");
+    const result = await new LocalSandboxRunner(repo.repoPath).reproduce({
+      command: "node -e \"require('fs').writeFileSync('node_modules/dep.js', 'changed')\"",
+      commitSha: repo.commitSha,
+    });
+    expect(result.exitCode).toBe(0);
+    expect(readFileSync(dep, "utf8")).toBe("original");
   });
 
   it("does not leak plugin secrets into the test command environment", async () => {
@@ -230,6 +304,32 @@ describe("sandbox runners", () => {
     ).rejects.toThrow(/clone|checkout/i);
   });
 });
+
+/** An npm workspace installed at HEAD, where `@acme/lib` exports "culprit" at the culprit commit and "head" at HEAD. */
+function createWorkspaceRepo(): { repoPath: string; culprit: string } {
+  const { repoPath } = createGitRepoWithBug();
+  const git = (...args: string[]) => execFileSync("git", args, { cwd: repoPath, encoding: "utf8" }).trim();
+  const write = (path: string, content: string) => {
+    mkdirSync(dirname(join(repoPath, path)), { recursive: true });
+    writeFileSync(join(repoPath, path), content);
+  };
+  write(".gitignore", "node_modules/\n");
+  write("package.json", JSON.stringify({ name: "acme", private: true, workspaces: ["packages/*"] }));
+  write("packages/lib/package.json", JSON.stringify({ name: "@acme/lib", version: "1.0.0", main: "index.js" }));
+  write("packages/lib/index.js", "module.exports = 'culprit';\n");
+  write(
+    "packages/app/package.json",
+    JSON.stringify({ name: "@acme/app", version: "1.0.0", dependencies: { "@acme/lib": "1.0.0" } }),
+  );
+  write("packages/app/index.js", "console.log(require('@acme/lib'));\n");
+  git("add", ".");
+  git("commit", "-m", "Add workspace");
+  const culprit = git("rev-parse", "HEAD");
+  write("packages/lib/index.js", "module.exports = 'head';\n");
+  git("commit", "-am", "Change lib");
+  execFileSync("npm", ["install", "--offline", "--no-audit", "--no-fund"], { cwd: repoPath, stdio: "pipe" });
+  return { repoPath, culprit };
+}
 
 function jsonResponse(body: unknown): Response {
   return new Response(JSON.stringify(body), {
