@@ -3,7 +3,7 @@ import { InstallationTokenClient } from "./auth/tokens.js";
 import { EntireApiClient } from "./entire/client.js";
 import { LocalGitBlame } from "./attribution/blame.js";
 import { UnresolvedFramePathError } from "./attribution/frame-path.js";
-import { runCrashTrail, type CrashTrailDeps } from "./pipeline.js";
+import { runCrashTrail, type CrashTrailDeps, type CrashTrailResult } from "./pipeline.js";
 import { createSandboxRunner } from "./sandbox/index.js";
 import { createPluginServer } from "./server.js";
 import { EntireWebhookVerifier } from "./webhooks/entire.js";
@@ -34,7 +34,9 @@ export function createCrashTrailRuntime(config: PluginConfig, deps: CrashTrailRu
       return;
     }
     try {
-      await runCrashTrail(crash, pipeline);
+      const result = await runCrashTrail(crash, pipeline);
+      // One line per crash, so an operator can see what a webhook produced.
+      console.log(`crashtrail result ${JSON.stringify(summarizeResult(crash, result))}`);
     } catch (error) {
       if (!(error instanceof UnresolvedFramePathError)) {
         throw error;
@@ -60,6 +62,27 @@ export function createCrashTrailRuntime(config: PluginConfig, deps: CrashTrailRu
   });
 
   return { server, handleSentry, handleEntire };
+}
+
+/**
+ * Picks fields explicitly so tokens, full transcripts and the raw Sentry payload stay out of the log.
+ * The culprit prompt is logged, once: the check summary repeats it, so only the check title is included.
+ */
+function summarizeResult(crash: ParsedCrash, { attribution, check, trail }: CrashTrailResult) {
+  return {
+    eventId: crash.eventId,
+    issueId: crash.issueId,
+    file: `${attribution.filePath}:${attribution.line}`,
+    commitSha: attribution.commitSha,
+    blamedAt: attribution.revision,
+    checkpointId: attribution.checkpoint.checkpointId,
+    sessionId: attribution.sessionId ?? null,
+    candidateSessionIds: attribution.candidateSessionIds ?? null,
+    culpritPrompt: attribution.culpritPrompt,
+    checkTitle: check.check_runs?.[0]?.output?.title ?? null,
+    checkConclusion: check.check_suite.conclusion,
+    trail: trail ?? null,
+  };
 }
 
 function createPipelineDeps(config: PluginConfig, deps: CrashTrailRuntimeDeps): CrashTrailDeps | undefined {
