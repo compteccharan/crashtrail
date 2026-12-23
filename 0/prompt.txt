@@ -1,0 +1,7 @@
+Hey, small fix for the demo target. The README links to https://crashtrail-demo-target.vercel.app but opening the root just shows "Cannot GET /" with a 404, which looks broken to anyone clicking it.
+
+1. Can you add a friendly GET / page in apps/demo-target (in src/app.ts so it works locally and on Vercel)? Just a simple HTML page: what this API is (the little checkout API CrashTrail crashes on purpose), list the endpoints (GET /health, POST /orders/split-total, POST /checkout/apply-coupon, POST /invoices/format-customer), mention that the two crash endpoints are meant to crash, and link to the dashboard https://crashtrail.vercel.app. Keep the styling plain and inline, no new deps.
+2. Make sure /health and the other routes behave exactly like before, and unknown paths can still 404.
+3. Add a test that GET / returns 200 with HTML, and that /health still returns ok.
+
+Run npm test, npm run typecheck and npm run build in apps/demo-target. Please don't commit or push, I'll do that. Thanks!
