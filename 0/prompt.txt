@@ -1,0 +1,5 @@
+Hey, Slop and Security are clean again, and Code review has 1 medium left:
+
+- In the local runner, when the repo uses npm/yarn workspaces, linking the whole node_modules into the worktree means workspace links like node_modules/@acme/lib -> ../../packages/lib still point into the original checkout. So a repro at the culprit commit can end up running code from HEAD. Can you make the worktree get its own dependencies, e.g. copy node_modules and rewrite relative workspace symlinks so they point inside the worktree, or run the install inside the worktree? Either way, workspace imports must resolve to the culprit commit's source.
+
+Add a test with a workspace repo that proves this, run npm test and npm run typecheck, and don't commit or push. Thanks!
