@@ -3,6 +3,16 @@ import { EntireWebhookVerifier, type EntireDelivery } from "./webhooks/entire.js
 import { receiveSentryWebhook, SentryWebhookError } from "./sentry/webhook.js";
 import { EntireWebhookError } from "./webhooks/entire.js";
 
+export const MAX_WEBHOOK_BODY_BYTES = 1_048_576;
+
+export class BodyTooLargeError extends Error {
+  readonly status = 413 as const;
+  constructor() {
+    super("request body too large");
+    this.name = "BodyTooLargeError";
+  }
+}
+
 export type PluginServerOptions = {
   slug: string;
   sentryClientSecret?: string;
@@ -55,6 +65,19 @@ export function createPluginServer(options: PluginServerOptions) {
       }
       json(res, 404, { error: "not found" });
     } catch (error) {
+      if (error instanceof BodyTooLargeError) {
+        if (!res.headersSent) {
+          res.statusCode = 413;
+          res.setHeader("Content-Type", "application/json");
+          res.setHeader("Connection", "close");
+          res.end(JSON.stringify({ error: error.message }), () => {
+            req.destroy();
+          });
+        } else {
+          req.destroy();
+        }
+        return;
+      }
       if (error instanceof EntireWebhookError || error instanceof SentryWebhookError) {
         return json(res, error.status, { error: error.message });
       }
@@ -69,11 +92,47 @@ function header(req: IncomingMessage, name: string): string | undefined {
 }
 
 function readBody(req: IncomingMessage): Promise<Buffer> {
+  const declared = Number(req.headers["content-length"]);
+  if (Number.isFinite(declared) && declared > MAX_WEBHOOK_BODY_BYTES) {
+    return Promise.reject(new BodyTooLargeError());
+  }
+
   return new Promise((resolve, reject) => {
     const chunks: Buffer[] = [];
-    req.on("data", (chunk: Buffer) => chunks.push(chunk));
-    req.on("end", () => resolve(Buffer.concat(chunks)));
-    req.on("error", reject);
+    let size = 0;
+    let settled = false;
+
+    const fail = (error: Error) => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      req.removeAllListeners("data");
+      req.resume();
+      reject(error);
+    };
+
+    req.on("data", (chunk: Buffer) => {
+      size += chunk.length;
+      if (size > MAX_WEBHOOK_BODY_BYTES) {
+        fail(new BodyTooLargeError());
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on("end", () => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      resolve(Buffer.concat(chunks));
+    });
+    req.on("error", (error) => {
+      if (!settled) {
+        settled = true;
+        reject(error);
+      }
+    });
   });
 }
 

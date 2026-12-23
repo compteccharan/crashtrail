@@ -26,7 +26,7 @@ export function formatFinding(input: CrashReportInput): FindingComment {
     crash.exceptionType ? `- Exception: ${crash.exceptionType}: ${crash.exceptionValue ?? ""}`.trim() : undefined,
     input.reproduction
       ? `- Reproduction: ${input.reproduction.reproduced ? "failed as expected" : "did not fail"} via ${input.reproduction.runner}`
-      : undefined,
+      : "- Reproduction: not attempted",
   ]
     .filter((line): line is string => Boolean(line))
     .join("\n");
@@ -47,8 +47,10 @@ export function formatFinding(input: CrashReportInput): FindingComment {
 
 export function formatCheck(input: CrashReportInput): ReportChecksRequest {
   const now = (input.now ?? new Date()).toISOString();
-  const failed = input.reproduction?.reproduced ?? true;
-  const conclusion = failed ? "failure" : "success";
+  const attempted = input.reproduction !== undefined;
+  const reproduced = input.reproduction?.reproduced === true;
+  const conclusion: CheckSuite["conclusion"] = !attempted ? "neutral" : reproduced ? "failure" : "success";
+  const title = !attempted ? "Reproduction not attempted" : reproduced ? "Crash reproduced" : "Crash did not reproduce";
   const suite: CheckSuite = {
     key: "crashtrail",
     name: "CrashTrail",
@@ -65,7 +67,7 @@ export function formatCheck(input: CrashReportInput): ReportChecksRequest {
     conclusion,
     external_updated_at: now,
     output: {
-      title: failed ? "Crash reproduced" : "Crash did not reproduce",
+      title,
       summary: [
         `${input.attribution.filePath}:${input.attribution.line} last changed in ${input.attribution.commitSha}.`,
         `Culprit session ${input.attribution.sessionId}.`,

@@ -3,8 +3,9 @@ export { EntireWebhookVerifier, PRODUCTION_DELIVERY_ISSUERS } from "./webhooks/e
 export { EntireApiClient } from "./entire/index.js";
 export { parseSentryWebhook, pickCulpritFrame, receiveSentryWebhook } from "./sentry/index.js";
 export { LocalGitBlame, attributeCrash } from "./attribution/index.js";
-export { LocalSandboxRunner, DaytonaSandboxRunner, type SandboxRunner } from "./sandbox/index.js";
+export { LocalSandboxRunner, DaytonaSandboxRunner, createSandboxRunner, type SandboxRunner } from "./sandbox/index.js";
 export { formatFinding, formatCheck, formatFixTrailTitle } from "./report/format.js";
 export { runCrashTrail } from "./pipeline.js";
 export { createPluginServer } from "./server.js";
 export { loadConfig } from "./config.js";
+export { createCrashTrailRuntime } from "./runtime.js";

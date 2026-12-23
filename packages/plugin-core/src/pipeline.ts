@@ -3,7 +3,7 @@ import { attributeCrash, type CulpritAttribution } from "./attribution/pipeline.
 import type { GitBlame } from "./attribution/blame.js";
 import { formatCheck, formatFinding, formatFixTrailTitle } from "./report/format.js";
 import type { ParsedCrash } from "./sentry/frames.js";
-import type { SandboxRunner } from "./sandbox/types.js";
+import type { ReproduceResult, SandboxRunner } from "./sandbox/types.js";
 import type { FindingComment, ReportChecksRequest, TrailCreateResponse } from "./entire/types.js";
 
 export type CrashTrailOptions = {
@@ -37,11 +37,18 @@ export async function runCrashTrail(
     repoId: deps.options.repoId,
     repoRootHints: [deps.options.repoPath],
   });
-  const reproduction = await deps.sandbox.reproduce({
+  const source = await deps.entire.cloneSource(deps.options.repoId);
+  const raw = await deps.sandbox.reproduce({
     command: deps.options.testCommand,
     cwd: deps.options.repoPath,
     commitSha: attribution.commitSha,
+    cloneUrl: source.cloneUrl,
+    cloneToken: source.cloneToken,
   });
+  const reproduction: ReproduceResult = {
+    ...raw,
+    reproduced: raw.exitCode !== 0 && crashAppearsInOutput(crash, raw.stdout, raw.stderr),
+  };
   const attemptId = `crashtrail-${crash.eventId ?? crash.issueId ?? attribution.commitSha}`;
   const finding = formatFinding({
     crash,
@@ -88,4 +95,23 @@ export async function runCrashTrail(
   }
 
   return trail ? { attribution, finding, check, trail } : { attribution, finding, check };
+}
+
+export function crashAppearsInOutput(crash: ParsedCrash, stdout: string, stderr: string): boolean {
+  const output = `${stdout}\n${stderr}`;
+  const type = crash.exceptionType?.trim();
+  const value = crash.exceptionValue?.trim();
+  if (!type && !value) {
+    return false;
+  }
+  if (type && !output.includes(type)) {
+    return false;
+  }
+  if (value) {
+    const firstLine = value.split("\n")[0]?.trim() ?? value;
+    if (!output.includes(value) && !(firstLine && output.includes(firstLine))) {
+      return false;
+    }
+  }
+  return true;
 }

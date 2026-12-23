@@ -118,4 +118,17 @@ describe("finding and check output formatting", () => {
       ],
     });
   });
+
+  it("does not label a missing reproduction attempt as Crash reproduced", () => {
+    const check = formatCheck({
+      crash,
+      attribution,
+      branch: "main",
+      attemptId: "crashtrail-evt_checkout",
+      now: new Date("2026-12-23T00:03:51.004Z"),
+    });
+    expect(check.check_suite.conclusion).not.toBe("failure");
+    expect(check.check_runs?.[0]?.conclusion).not.toBe("failure");
+    expect(check.check_runs?.[0]?.output?.title).not.toBe("Crash reproduced");
+  });
 });

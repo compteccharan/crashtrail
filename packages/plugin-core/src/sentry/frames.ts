@@ -137,28 +137,66 @@ export function pickCulpritFrame(frames: StackFrame[]): StackFrame | undefined {
   return frames[frames.length - 1];
 }
 
+const CONTAINER_PREFIXES = ["/usr/src/app/", "/usr/app/", "/opt/app/", "/var/task/", "/workspace/", "/app/"];
+
 export function repoRelativePath(frame: StackFrame, repoRootHints: string[] = []): string {
   const candidates = [frame.filename, frame.absPath].filter((value): value is string => Boolean(value));
+  const relative = candidates
+    .map((candidate) => normalizeFramePath(candidate))
+    .find((path) => path.length > 0 && !path.startsWith("/"));
+  if (relative) {
+    return relative;
+  }
+
   for (const candidate of candidates) {
-    let path = candidate.replace(/^file:\/\//, "").replace(/\\/g, "/");
-    path = path.replace(/^webpack:\/\//, "").replace(/^\.\//, "");
+    const path = normalizeFramePath(candidate);
     for (const hint of repoRootHints) {
       const normalized = hint.replace(/\\/g, "/").replace(/\/+$/, "");
       if (path.startsWith(`${normalized}/`)) {
         return path.slice(normalized.length + 1);
       }
     }
+    const stripped = stripContainerPrefix(path);
+    if (stripped !== path) {
+      return stripped;
+    }
     if (path.startsWith("/")) {
       const parts = path.split("/").filter(Boolean);
-      const marker = parts.findIndex((part) => part === "src" || part === "lib" || part === "app" || part === "packages");
+      const marker = lastRepoMarker(parts);
       if (marker >= 0) {
         return parts.slice(marker).join("/");
       }
       return parts.slice(-3).join("/");
     }
-    return path.replace(/^\//, "");
+    if (path) {
+      return path;
+    }
   }
   return frame.filename;
+}
+
+function normalizeFramePath(candidate: string): string {
+  return candidate.replace(/^file:\/\//, "").replace(/\\/g, "/").replace(/^webpack:\/\//, "").replace(/^\.\//, "");
+}
+
+function stripContainerPrefix(path: string): string {
+  for (const prefix of CONTAINER_PREFIXES) {
+    if (path.startsWith(prefix)) {
+      return path.slice(prefix.length);
+    }
+  }
+  return path;
+}
+
+function lastRepoMarker(parts: string[]): number {
+  let marker = -1;
+  for (let i = 0; i < parts.length; i += 1) {
+    const part = parts[i];
+    if (part === "src" || part === "lib" || part === "packages") {
+      marker = i;
+    }
+  }
+  return marker;
 }
 
 function stringish(value: unknown): string | undefined {

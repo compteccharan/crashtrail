@@ -173,10 +173,14 @@ export class EntireWebhookVerifier {
   }
 
   isHandledEvent(type: string): boolean {
-    return (
-      type.startsWith("ref.") ||
-      type.startsWith("trail.change.")
-    );
+    const group = type.startsWith("trail.change.gates.")
+      ? "trail_change_gates"
+      : type.startsWith("trail.change.")
+        ? "trail_change"
+        : type.startsWith("ref.")
+          ? "ref"
+          : undefined;
+    return group !== undefined && (HANDLED_EVENT_GROUPS as readonly string[]).includes(group);
   }
 
   private async publicKey(issuer: string, kid: string) {

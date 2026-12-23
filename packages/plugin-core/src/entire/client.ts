@@ -140,28 +140,26 @@ export class EntireApiClient {
     );
   }
 
+  async cloneSource(repoId: string): Promise<{ cloneUrl: string; cloneToken: string }> {
+    const repo = await this.lookupRepo(repoId);
+    const token = await this.options.tokens.mint({
+      repositoryId: repoId,
+      permissions: { contents: "read" },
+    });
+    return {
+      cloneUrl: repo.clone_url,
+      cloneToken: token.token,
+    };
+  }
+
   async createTrail(repoId: string, body: TrailCreateRequest): Promise<TrailCreateResponse> {
-    try {
-      return await this.regionSend(
-        repoId,
-        { trails: "write", contents: "write" },
-        "POST",
-        `/api/v1/repos/${encodeURIComponent(repoId)}/trails`,
-        body,
-      );
-    } catch (error) {
-      const status = typeof error === "object" && error && "status" in error ? Number((error as { status: number }).status) : 0;
-      if (status !== 404 && status !== 405) {
-        throw error;
-      }
-      return this.regionSend(
-        repoId,
-        { trails: "write", contents: "write" },
-        "POST",
-        `/api/v1/repos/${encodeURIComponent(repoId)}/changes`,
-        body,
-      );
-    }
+    return this.regionSend(
+      repoId,
+      { trails: "write", contents: "write" },
+      "POST",
+      `/api/v1/repos/${encodeURIComponent(repoId)}/changes`,
+      body,
+    );
   }
 
   private async regionGet<T>(repoId: string, permissions: PermissionSet, path: string): Promise<T> {

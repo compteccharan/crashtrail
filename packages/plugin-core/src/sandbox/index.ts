@@ -1,6 +1,7 @@
 export type { ReproduceRequest, ReproduceResult, SandboxRunner } from "./types.js";
 export { LocalSandboxRunner } from "./local.js";
 export { DaytonaSandboxRunner, type DaytonaSandboxRunnerOptions } from "./daytona.js";
+export { sandboxEnv } from "./env.js";
 
 import { DaytonaSandboxRunner } from "./daytona.js";
 import { LocalSandboxRunner } from "./local.js";

@@ -8,9 +8,12 @@ export type PluginConfig = {
   installationId?: string;
   repoPath?: string;
   repoId?: string;
+  branch: string;
   testCommand: string;
   sentryClientSecret?: string;
   port: number;
+  trailNumber?: number;
+  openFixTrail: boolean;
 };
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): PluginConfig {
@@ -28,8 +31,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): PluginConfig {
     installationId: env.ENTIRE_INSTALLATION_ID,
     repoPath: env.CRASHTRAIL_REPO_PATH,
     repoId: env.CRASHTRAIL_REPO_ID,
+    branch: env.CRASHTRAIL_BRANCH ?? "main",
     testCommand: env.CRASHTRAIL_TEST_COMMAND ?? "npm test",
     sentryClientSecret: env.SENTRY_CLIENT_SECRET,
     port: Number(env.PORT ?? "8787"),
+    trailNumber: env.CRASHTRAIL_TRAIL_NUMBER ? Number(env.CRASHTRAIL_TRAIL_NUMBER) : undefined,
+    openFixTrail: env.CRASHTRAIL_OPEN_FIX_TRAIL === "1" || env.CRASHTRAIL_OPEN_FIX_TRAIL === "true",
   };
 }

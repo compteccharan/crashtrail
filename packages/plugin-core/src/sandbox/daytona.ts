@@ -25,6 +25,8 @@ type ProcessResult = {
   logs?: { stdout?: string; stderr?: string } | string;
 };
 
+const SANDBOX_REPO_DIR = "/workspace/repo";
+
 export class DaytonaSandboxRunner implements SandboxRunner {
   private readonly apiKey: string | undefined;
   private readonly apiUrl: string;
@@ -44,36 +46,51 @@ export class DaytonaSandboxRunner implements SandboxRunner {
     if (!this.apiKey) {
       throw new Error("DAYTONA_API_KEY is not set");
     }
+    if (!request.cloneUrl) {
+      throw new Error("DaytonaSandboxRunner requires a repository clone URL");
+    }
+    if (!request.commitSha) {
+      throw new Error("DaytonaSandboxRunner requires the culprit commit SHA");
+    }
 
     const created = await this.request<SandboxCreate>("/sandboxes", {
       method: "POST",
       body: JSON.stringify({}),
     });
-    const sandbox = await this.waitUntilRunning(created.id);
-    const toolbox = sandbox.toolbox_proxy_url ?? created.toolbox_proxy_url;
-    if (!toolbox) {
-      await this.destroy(sandbox.id);
-      throw new Error("Daytona sandbox did not return toolbox_proxy_url");
-    }
 
     try {
-      if (request.cloneUrl) {
-        await this.exec(toolbox, sandbox.id, cloneCommand(request.cloneUrl, request.cloneToken, request.commitSha), "/");
+      const sandbox = await this.waitUntilRunning(created.id);
+      const toolbox = sandbox.toolbox_proxy_url ?? created.toolbox_proxy_url;
+      if (!toolbox) {
+        throw new Error("Daytona sandbox did not return toolbox_proxy_url");
       }
-      const cwd = request.cwd ?? (request.cloneUrl ? "/workspace/repo" : undefined);
-      const result = await this.exec(toolbox, sandbox.id, request.command, cwd, request.timeoutMs);
-      const exitCode = result.exitCode ?? result.exit_code ?? null;
-      const stdout = result.stdout ?? (typeof result.logs === "object" ? result.logs?.stdout ?? "" : String(result.logs ?? ""));
-      const stderr = result.stderr ?? (typeof result.logs === "object" ? result.logs?.stderr ?? "" : "");
+
+      const setup = await this.exec(
+        toolbox,
+        sandbox.id,
+        cloneCommand(request.cloneUrl, request.commitSha),
+        "/",
+        request.timeoutMs,
+        cloneEnv(request.cloneUrl, request.cloneToken),
+      );
+      const setupExit = processExitCode(setup);
+      if (setupExit !== 0) {
+        const detail = processLogs(setup).stderr || processLogs(setup).stdout || `exit ${setupExit}`;
+        throw new Error(`Daytona clone or checkout failed: ${detail}`);
+      }
+
+      const result = await this.exec(toolbox, sandbox.id, request.command, SANDBOX_REPO_DIR, request.timeoutMs);
+      const logs = processLogs(result);
+      const exitCode = processExitCode(result);
       return {
         reproduced: exitCode !== 0,
         exitCode,
-        stdout,
-        stderr,
+        stdout: logs.stdout,
+        stderr: logs.stderr,
         runner: "daytona",
       };
     } finally {
-      await this.destroy(sandbox.id);
+      await this.destroy(created.id);
     }
   }
 
@@ -93,6 +110,7 @@ export class DaytonaSandboxRunner implements SandboxRunner {
     command: string,
     cwd?: string,
     timeoutMs?: number,
+    env?: Record<string, string>,
   ): Promise<ProcessResult> {
     const waitMs = timeoutMs ?? 120_000;
     const url = `${toolbox.replace(/\/+$/, "")}/${encodeURIComponent(sandboxId)}/processes?waitMs=${waitMs}&logs=text`;
@@ -107,6 +125,7 @@ export class DaytonaSandboxRunner implements SandboxRunner {
         shellCommand: command,
         cwd,
         timeoutMs: waitMs,
+        ...(env ? { env } : {}),
       }),
     });
     const text = await response.text();
@@ -142,12 +161,29 @@ export class DaytonaSandboxRunner implements SandboxRunner {
   }
 }
 
-function cloneCommand(cloneUrl: string, token: string | undefined, commitSha: string | undefined): string {
-  const header = token
-    ? `GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.extraHeader GIT_CONFIG_VALUE_0=${shellQuote(`Authorization: Bearer ${token}`)} `
-    : "";
-  const checkout = commitSha ? ` && git -C /workspace/repo checkout ${shellQuote(commitSha)}` : "";
-  return `${header}git clone ${shellQuote(cloneUrl)} /workspace/repo${checkout}`;
+function cloneCommand(cloneUrl: string, commitSha: string): string {
+  return `git clone ${shellQuote(cloneUrl)} ${shellQuote(SANDBOX_REPO_DIR)} && git -C ${shellQuote(SANDBOX_REPO_DIR)} checkout ${shellQuote(commitSha)}`;
+}
+
+function cloneEnv(cloneUrl: string, token: string | undefined): Record<string, string> | undefined {
+  if (!token) {
+    return undefined;
+  }
+  return {
+    GIT_CONFIG_COUNT: "1",
+    GIT_CONFIG_KEY_0: `http.${cloneUrl}.extraHeader`,
+    GIT_CONFIG_VALUE_0: `Authorization: Bearer ${token}`,
+  };
+}
+
+function processExitCode(result: ProcessResult): number | null {
+  return result.exitCode ?? result.exit_code ?? null;
+}
+
+function processLogs(result: ProcessResult): { stdout: string; stderr: string } {
+  const stdout = result.stdout ?? (typeof result.logs === "object" ? result.logs?.stdout ?? "" : String(result.logs ?? ""));
+  const stderr = result.stderr ?? (typeof result.logs === "object" ? result.logs?.stderr ?? "" : "");
+  return { stdout, stderr };
 }
 
 function shellQuote(value: string): string {

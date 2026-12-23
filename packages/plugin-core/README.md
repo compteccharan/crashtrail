@@ -81,10 +81,12 @@ import {
 Pick a runner:
 
 ```ts
-const sandbox = process.env.DAYTONA_API_KEY
-  ? new DaytonaSandboxRunner()
-  : new LocalSandboxRunner(process.env.CRASHTRAIL_REPO_PATH);
+import { createSandboxRunner } from "@crashtrail/plugin-core";
+
+const sandbox = createSandboxRunner({ repoPath: process.env.CRASHTRAIL_REPO_PATH });
 ```
+
+The local runner checks out the blamed commit in an isolated git worktree. The Daytona runner clones the installation repository, checks out that commit, and always destroys the sandbox.
 
 `issue.created` payloads often omit stack frames. Prefer `error.created` when the Sentry plan includes it. If an issue payload has no frames, attribution cannot start until frames are available.
 
@@ -93,7 +95,8 @@ const sandbox = process.env.DAYTONA_API_KEY
 `npm test` covers:
 
 - plugin JWT claims and installation-token exchange
-- Entire and Sentry webhook verification
+- Entire and Sentry webhook verification, including rejected signatures, audience, issuer, expiry, body hash, and HMAC
 - end-to-end Sentry frame → git blame → checkpoint → culprit session attribution
 - finding and check payload formatting
-- local crash reproduction
+- local and Daytona crash reproduction at the culprit commit
+- `runCrashTrail` wiring, webhook body limits, and CLI pipeline startup

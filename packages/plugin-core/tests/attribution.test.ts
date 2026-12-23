@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { LocalGitBlame } from "../src/attribution/blame.js";
-import { attributeCrash } from "../src/attribution/pipeline.js";
+import { attributeCrash, extractCulpritPrompt } from "../src/attribution/pipeline.js";
 import { parseSentryWebhook } from "../src/sentry/frames.js";
-import { createGitRepoWithBug } from "./helpers.js";
+import { createGitRepoWithBug, createGitRepoWithMovedBug } from "./helpers.js";
 
 describe("Sentry stack frame to Entire culprit session attribution", () => {
   it("maps an in-app frame through git blame, checkpoint, and the culprit prompt", async () => {
@@ -60,7 +60,7 @@ describe("Sentry stack frame to Entire culprit session attribution", () => {
               sessions: [
                 {
                   sessionId: "019edf9f-session",
-                  prompt: "add a checkout helper that averages item totals",
+                  prompt: "checkpoint prompt that should not win if the transcript edit is found",
                   agent: "cursor",
                   steps: 4,
                 },
@@ -68,6 +68,30 @@ describe("Sentry stack frame to Entire culprit session attribution", () => {
             },
           ],
         };
+      },
+      async getCommit() {
+        return { commit_sha: repo.commitSha };
+      },
+      async getCheckpoint() {
+        return {
+          checkpointId: "01KVBJCWYA4YW6J5M9GP655HZN",
+          commitSha: repo.commitSha,
+          commitMessage: "Add checkout helper",
+          commitSubject: "Add checkout helper",
+          filesTouched: [repo.filePath],
+          sessionCount: 1,
+          sessions: [
+            {
+              sessionId: "019edf9f-session",
+              prompt: "checkpoint prompt that should not win if the transcript edit is found",
+              agent: "cursor",
+              steps: 4,
+            },
+          ],
+        };
+      },
+      async getSession() {
+        return { sessionId: "019edf9f-session" };
       },
       async getCheckpointTranscript() {
         return { sessions: [] };
@@ -107,7 +131,7 @@ describe("Sentry stack frame to Entire culprit session attribution", () => {
           session: {
             agent: "cursor",
             displayName: "Cursor",
-            prompt: "add a checkout helper that averages item totals",
+            prompt: "session-level prompt that should not win if the transcript edit is found",
           },
         };
       },
@@ -128,4 +152,69 @@ describe("Sentry stack frame to Entire culprit session attribution", () => {
     expect(attribution.culpritPrompt).toBe("add a checkout helper that averages item totals");
     expect(attribution.transcript.sessions?.[0]?.messages).toHaveLength(2);
   });
+
+  it("returns the original blame path and line after later inserts and a rename", async () => {
+    const repo = createGitRepoWithMovedBug();
+    const blamed = await new LocalGitBlame(repo.repoPath).blame(repo.currentPath, repo.currentLine);
+    expect(blamed.commitSha).toBe(repo.commitSha);
+    expect(blamed.filePath).toBe(repo.originalPath);
+    expect(blamed.line).toBe(repo.originalLine);
+  });
+
+  it("attributes the prompt that edited the file, not an earlier prompt that only read it", () => {
+    const prompt = extractCulpritPrompt("checkpoint fallback", {
+      sessionId: "s1",
+      sessions: [
+        {
+          sessionId: "s1",
+          agent: "cursor",
+          messages: [
+            {
+              id: "m1",
+              role: "user",
+              content: "read the checkout helper",
+              timestamp: "2026-12-23T00:00:00Z",
+            },
+            {
+              id: "m2",
+              role: "assistant",
+              content: "reading",
+              timestamp: "2026-12-23T00:00:01Z",
+              toolCalls: [
+                {
+                  id: "t1",
+                  name: "Read",
+                  input: { path: "src/checkout.ts" },
+                  timestamp: "2026-12-23T00:00:02Z",
+                },
+              ],
+            },
+            {
+              id: "m3",
+              role: "user",
+              content: "now divide by the item count",
+              timestamp: "2026-12-23T00:00:03Z",
+            },
+            {
+              id: "m4",
+              role: "assistant",
+              content: "editing",
+              timestamp: "2026-12-23T00:00:04Z",
+              toolCalls: [
+                {
+                  id: "t2",
+                  name: "StrReplace",
+                  input: { path: "src/checkout.ts", old_string: "a", new_string: "b" },
+                  timestamp: "2026-12-23T00:00:05Z",
+                },
+              ],
+            },
+          ],
+        },
+      ],
+      session: { agent: "cursor", displayName: "Cursor", prompt: "session fallback" },
+    }, "src/checkout.ts");
+    expect(prompt).toBe("now divide by the item count");
+  });
 });
+
