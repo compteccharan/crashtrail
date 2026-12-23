@@ -1,0 +1,12 @@
+Hey, I found two things while running the plugin live against real Entire and Sentry, and I patched them by hand. The patch is already applied on this branch (fix/checkpoint-response-shape), it's also saved at /workspace/crashtrail-notes/plugin/live-fixes.patch.
+
+1. In packages/plugin-core/src/entire/client.ts, getCheckpoint assumed the checkpoint fields were at the top level of the response. The real API actually wraps it like { checkpoint_id, branches, checkpoint: { ... } }, so attribution couldn't read the checkpoint. Now it returns body.checkpoint when that's there, otherwise the body.
+2. In packages/plugin-core/src/runtime.ts, after a Sentry webhook runs the pipeline it now logs one "crashtrail result" line with the outcome (event/issue id, file and line, commit, checkpoint, session, culprit prompt, check output and conclusion, trail), so I can see what a webhook produced.
+
+What I want:
+- Please add a test that uses the wrapped response shape, like { checkpoint_id: "cp_1", branches: [...], checkpoint: { checkpointId: "cp_1", ... } }, and checks that getCheckpoint returns the inner checkpoint. Also keep or add a check that the old flat shape still works. Put it where the client tests live (packages/plugin-core/tests/client.test.ts or wherever fits).
+- If you think a small test for the result log line makes sense, add one, but don't log anything secret.
+- Please clean up the two "live-fix:" comments so they read like normal comments, and tidy the log code if it's messy, without changing what it does.
+- Keep the plugin standalone: it has to keep working on its own after the hackathon, with or without the dashboard extras.
+
+Run npm test, npm run typecheck and npm run build in packages/plugin-core. Don't commit or push. Thanks!
