@@ -33,6 +33,8 @@ export const incidentFields = {
   transcriptSnippet: v.string(),
   reproStatus: reproStatusValidator,
   reproOutput: v.string(),
+  /** The latest successful Daytona sandbox reproduction, from a recorded playground run. */
+  sandboxRepro: v.optional(v.object({ output: v.string(), runId: v.string() })),
   diagnosis: v.string(),
   fixProposal: v.object({ summary: v.string(), diff: v.string() }),
   timeline: v.array(

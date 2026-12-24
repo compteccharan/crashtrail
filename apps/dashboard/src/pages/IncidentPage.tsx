@@ -209,8 +209,15 @@ function Repro({ incident }: { incident: Incident }) {
     <>
       <Badge tone={tone}>{label}</Badge>
       <p className="rounded-md border border-line bg-bg p-3 font-mono text-[13px] leading-6 wrap-anywhere">
-        {incident.reproOutput}
+        {incident.sandboxRepro?.output ?? incident.reproOutput}
       </p>
+      {incident.sandboxRepro && (
+        <Facts>
+          <Fact label="Playground run">
+            <Identifier value={incident.sandboxRepro.runId} label="run ID" />
+          </Fact>
+        </Facts>
+      )}
     </>
   );
 }

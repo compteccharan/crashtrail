@@ -2,6 +2,9 @@ import type { WithoutSystemFields } from "convex/server";
 import type { Doc } from "../_generated/dataModel";
 import { COUPON_PROMPT, INVOICE_PROMPT } from "./prompts";
 
+/** Badge on the Incidents page for an incident reproduced in a real sandbox. */
+export const SANDBOX_REPRO_NOTE = "Reproduced in a Daytona sandbox";
+
 // Real data only. Leave out anything that has not been verified.
 
 const TRAIL_URL = "https://entire.com/gh/compteccharan/-/trails/31";
@@ -29,7 +32,12 @@ export const SEED_INCIDENTS: WithoutSystemFields<Doc<"incidents">>[] = [
     transcriptSnippet: "or the code assuming coupon.discount is always there.",
     reproStatus: "reproduced",
     reproOutput:
-      'Reproduced in a Daytona sandbox at 8e8a785 in 8.2s. POST http://localhost:4000/checkout/apply-coupon 500 {"error":"Internal server error"} Crashed as expected. Sentry fingerprint: ["demo", "coupon-1798114022422"] Playground run vip-coupon-09de9eea-a282-4583-a57b-eae91fd5bc6d.',
+      'Sent the demo payload (coupon VIP20 with no discount) to a local demo target, not a sandbox, with Sentry reporting off. POST /checkout/apply-coupon returned HTTP 500 {"error":"Internal server error"}.',
+    sandboxRepro: {
+      output:
+        'Reproduced in a Daytona sandbox at 8e8a785 in 8.2s. POST http://localhost:4000/checkout/apply-coupon 500 {"error":"Internal server error"} Crashed as expected. Sentry fingerprint: ["demo", "coupon-1798114022422"]',
+      runId: "vip-coupon-09de9eea-a282-4583-a57b-eae91fd5bc6d",
+    },
     diagnosis:
       "The endpoint checks coupon.code but never checks coupon.discount. A coupon without a discount passes validation, then reading coupon.discount.type throws. The prompt asked for this bug on purpose, for the demo.",
     fixProposal: {
@@ -55,7 +63,7 @@ export const SEED_INCIDENTS: WithoutSystemFields<Doc<"incidents">>[] = [
       { step: "sentry_caught", status: "done", note: "Sentry issue CRASHTRAIL-DEMO-1" },
       { step: "blamed", status: "done" },
       { step: "checkpoint_found", status: "done" },
-      { step: "reproduced", status: "done", note: "Reproduced in a Daytona sandbox" },
+      { step: "reproduced", status: "done", note: SANDBOX_REPRO_NOTE },
       { step: "fix_ready", status: "done", note: "Proposal only, not applied" },
     ],
   },
@@ -81,7 +89,12 @@ export const SEED_INCIDENTS: WithoutSystemFields<Doc<"incidents">>[] = [
       "please leave a realistic slip in where the code just reads customer.billingProfile.timezone without checking",
     reproStatus: "reproduced",
     reproOutput:
-      'Reproduced in a Daytona sandbox at eb3eaed in 8.5s. POST http://localhost:4000/invoices/format-customer 500 {"error":"Internal server error"} Crashed as expected. Sentry fingerprint: ["demo", "invoice-1798080278423"] Playground run guest-invoice-a4301546-8f91-4d91-8674-34fb2ccd42dc.',
+      'Sent the demo payload (a guest customer with no billingProfile) to a local demo target, not a sandbox, with Sentry reporting off. POST /invoices/format-customer returned HTTP 500 {"error":"Internal server error"}.',
+    sandboxRepro: {
+      output:
+        'Reproduced in a Daytona sandbox at eb3eaed in 8.5s. POST http://localhost:4000/invoices/format-customer 500 {"error":"Internal server error"} Crashed as expected. Sentry fingerprint: ["demo", "invoice-1798080278423"]',
+      runId: "guest-invoice-a4301546-8f91-4d91-8674-34fb2ccd42dc",
+    },
     diagnosis:
       "The endpoint checks customer.name but never checks customer.billingProfile. Guest checkouts can have no billing profile, so reading its timezone throws. A null timezone throws too, on the trim() call. The prompt asked for this bug on purpose, for the demo.",
     fixProposal: {
@@ -105,7 +118,7 @@ export const SEED_INCIDENTS: WithoutSystemFields<Doc<"incidents">>[] = [
       { step: "sentry_caught", status: "done", note: "Sentry issue CRASHTRAIL-DEMO-15" },
       { step: "blamed", status: "done" },
       { step: "checkpoint_found", status: "done" },
-      { step: "reproduced", status: "done", note: "Reproduced in a Daytona sandbox" },
+      { step: "reproduced", status: "done", note: SANDBOX_REPRO_NOTE },
       { step: "fix_ready", status: "done", note: "Proposal only, not applied" },
     ],
   },

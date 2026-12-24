@@ -1,7 +1,14 @@
 import { v, type Infer } from "convex/values";
 import { api, internal } from "./_generated/api";
 import type { Doc } from "./_generated/dataModel";
-import { action, internalAction, internalMutation, query, type ActionCtx } from "./_generated/server";
+import {
+  action,
+  internalAction,
+  internalMutation,
+  query,
+  type ActionCtx,
+  type MutationCtx,
+} from "./_generated/server";
 import { recallPattern, storePattern, summarizeRootCause } from "./lib/ai";
 import { DaytonaTimeoutError, redactSecret, runDaytonaRepro } from "./lib/daytona";
 import { callDemoTarget, type CrashOutcome } from "./lib/demoTarget";
@@ -249,20 +256,30 @@ const sentryEventValidator = v.object({
   error: v.string(),
 });
 
+
+/** The run and the index of its Sentry step, if that step is still simulated and waiting for the real event. */
+async function waitingSentryStep(ctx: MutationCtx, runId: string) {
+  const run = await ctx.db
+    .query("crashRuns")
+    .withIndex("by_runId", (q) => q.eq("runId", runId))
+    .unique();
+  const index = run?.updates.findIndex((update) => update.step === "sentry_caught") ?? -1;
+  if (!run || index < 0 || run.updates[index]!.source !== "simulated" || run.sentryIssueId) {
+    return null;
+  }
+  return { run, index, updates: [...run.updates] };
+}
+
 /** Turns a still-simulated Sentry step live, with the real issue. Does nothing if the step isn't waiting. */
 export const confirmSentryEvent = internalMutation({
   args: { runId: v.string(), event: sentryEventValidator },
   handler: async (ctx, { runId, event }) => {
-    const run = await ctx.db
-      .query("crashRuns")
-      .withIndex("by_runId", (q) => q.eq("runId", runId))
-      .unique();
-    const index = run?.updates.findIndex((update) => update.step === "sentry_caught") ?? -1;
-    if (!run || index < 0 || run.updates[index]!.source !== "simulated" || run.sentryIssueId) {
+    const waiting = await waitingSentryStep(ctx, runId);
+    if (!waiting) {
       return;
     }
+    const { run, index, updates } = waiting;
     const { issueId, issueUrl, eventId, error } = event;
-    const updates = [...run.updates];
     updates[index] = {
       ...updates[index]!,
       at: Date.now(),
@@ -277,15 +294,11 @@ export const confirmSentryEvent = internalMutation({
 export const giveUpOnSentryEvent = internalMutation({
   args: { runId: v.string(), detail: v.string() },
   handler: async (ctx, { runId, detail }) => {
-    const run = await ctx.db
-      .query("crashRuns")
-      .withIndex("by_runId", (q) => q.eq("runId", runId))
-      .unique();
-    const index = run?.updates.findIndex((update) => update.step === "sentry_caught") ?? -1;
-    if (!run || index < 0 || run.updates[index]!.source !== "simulated" || run.sentryIssueId) {
+    const waiting = await waitingSentryStep(ctx, runId);
+    if (!waiting) {
       return;
     }
-    const updates = [...run.updates];
+    const { run, index, updates } = waiting;
     updates[index] = { ...updates[index]!, detail };
     await ctx.db.patch(run._id, { updates });
   },
@@ -470,17 +483,11 @@ async function reproduce(ctx: ActionCtx, runId: string, scenario: Scenario, seed
     });
     const output = cleanReproOutput(live.output);
     const crashed = crashedAsExpected(live.output);
+    const detail = describeLiveRepro({ commitSha: request.commitSha, durationMs: live.durationMs, crashed, output });
     if (crashed) {
-      await ctx.runMutation(internal.incidents.recordSandboxRepro, {
-        scenario,
-        runId,
-        detail: describeLiveRepro({ commitSha: request.commitSha, durationMs: live.durationMs, crashed, output }),
-      });
+      await ctx.runMutation(internal.incidents.recordSandboxRepro, { scenario, runId, detail });
     }
-    await finish(
-      "live",
-      describeLiveRepro({ commitSha: request.commitSha, durationMs: live.durationMs, crashed, output }),
-    );
+    await finish("live", detail);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     const reason: ReproFallbackReason = error instanceof DaytonaTimeoutError ? "timeout" : "error";

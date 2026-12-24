@@ -45,7 +45,8 @@ test("an incident opens the full trace, in order, with the real values", async (
     incident.blamedCommitSha,
     incident.checkpointId,
     incident.culpritPrompt.trim(),
-    incident.reproOutput,
+    incident.sandboxRepro!.output,
+    incident.sandboxRepro!.runId,
     incident.diagnosis,
     incident.fixProposal.summary,
   ]) {

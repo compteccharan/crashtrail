@@ -8,6 +8,7 @@ import { STEPS } from "../convex/lib/steps";
 import schema from "../convex/schema";
 import { CRASH_OUTPUT, execResponse, fakeDaytona, sandboxResponse } from "./fake-daytona";
 
+const SEEDED_VIP_OUTPUT = SEED_INCIDENTS.find((entry) => entry.scenario === "vip-coupon")!.reproOutput;
 const modules = import.meta.glob("../convex/**/*.ts");
 const setup = () => convexTest(schema, modules);
 
@@ -82,7 +83,10 @@ test("incidents carry the full ordered timeline, and both crashes link real Sent
     sentryEventId: "d63ed06f46b041c5bc8eff1c86fa6390",
   });
   for (const incident of incidents) {
-    expect(incident.reproOutput).toContain("Reproduced in a Daytona sandbox");
+    expect(incident.sandboxRepro?.output).toContain("Reproduced in a Daytona sandbox");
+    expect(incident.sandboxRepro?.runId).toMatch(new RegExp("^" + incident.scenario + "-"));
+    // Fallback runs quote reproOutput, so it must not claim a sandbox.
+    expect(incident.reproOutput).not.toContain("Daytona");
     expect(incident.timeline.find((entry) => entry.step === "reproduced")?.note).toBe("Reproduced in a Daytona sandbox");
   }
 });
@@ -604,7 +608,8 @@ test("a successful sandbox repro is recorded on the incident, and a failed one i
   const incident = async () =>
     (await t.query(api.incidents.list, {})).find((entry) => entry.scenario === "vip-coupon")!;
   let vip = await incident();
-  expect(vip.reproOutput).toBe(reproducedStep(run).detail + " Playground run " + run.runId + ".");
+  expect(vip.sandboxRepro).toEqual({ output: reproducedStep(run).detail, runId: run.runId });
+  expect(vip.reproOutput).toBe(SEEDED_VIP_OUTPUT);
   expect(vip.timeline.find((entry) => entry.step === "reproduced")?.note).toBe("Reproduced in a Daytona sandbox");
 
   await t.mutation(internal.seed.seed, {});
@@ -614,5 +619,6 @@ test("a successful sandbox repro is recorded on the incident, and a failed one i
   );
   await trigger(t, "vip-coupon");
   vip = await incident();
-  expect(vip.reproOutput).toBe(SEED_INCIDENTS.find((entry) => entry.scenario === "vip-coupon")!.reproOutput);
+  // Reseeding restores the recorded sandbox run, and the failed run leaves it alone.
+  expect(vip.sandboxRepro).toEqual(SEED_INCIDENTS.find((entry) => entry.scenario === "vip-coupon")!.sandboxRepro);
 });

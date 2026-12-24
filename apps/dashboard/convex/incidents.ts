@@ -1,6 +1,7 @@
 import { v } from "convex/values";
 import { internalMutation, internalQuery, query } from "./_generated/server";
 import { scenarioValidator } from "./lib/scenarios";
+import { SANDBOX_REPRO_NOTE } from "./lib/seedData";
 
 /** All incidents, newest first. */
 export const list = query({
@@ -17,12 +18,9 @@ export const byScenario = internalQuery({
       .unique(),
 });
 
-/** Badge on the Incidents page for an incident reproduced in a real sandbox. */
-export const SANDBOX_REPRO_NOTE = "Reproduced in a Daytona sandbox";
-
 /**
  * Records a successful live Daytona reproduction on the scenario's incident, so the Incidents page shows
- * the real sandbox result instead of the older local one.
+ * the real sandbox result. The local reproOutput stays as it is, because fallback runs quote it.
  */
 export const recordSandboxRepro = internalMutation({
   args: { scenario: scenarioValidator, runId: v.string(), detail: v.string() },
@@ -36,7 +34,7 @@ export const recordSandboxRepro = internalMutation({
     }
     await ctx.db.patch(incident._id, {
       reproStatus: "reproduced",
-      reproOutput: detail + " Playground run " + runId + ".",
+      sandboxRepro: { output: detail, runId },
       timeline: incident.timeline.map((entry) =>
         entry.step === "reproduced" ? { ...entry, status: "done" as const, note: SANDBOX_REPRO_NOTE } : entry,
       ),
