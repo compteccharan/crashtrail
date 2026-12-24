@@ -38,7 +38,6 @@ test("clones the fixed commit, runs the crash command, and deletes the sandbox",
     "Starting a Daytona sandbox…",
     "Checking out 8e8a785…",
     "Installing, building, and running the crash…",
-    "Deleting the Daytona sandbox…",
   ]);
   expect(daytona.calls[0]?.body).toMatchObject({ snapshot: "daytona-small" });
   expect(new Set(daytona.calls.map((call) => call.authorization))).toEqual(new Set([`Bearer ${API_KEY}`]));

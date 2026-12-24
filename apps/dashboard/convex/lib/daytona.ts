@@ -144,7 +144,6 @@ class DaytonaClient {
       return result.output;
     } finally {
       await this.destroy(created.id);
-      await reportProgress(options, "Deleting the Daytona sandbox…");
     }
   }
 

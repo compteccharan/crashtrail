@@ -344,11 +344,7 @@ async function reproduce(ctx: ActionCtx, runId: string, scenario: Scenario, seed
       timeoutMs: REPRO_TIMEOUT_MS,
       apiUrl: process.env.DAYTONA_API_URL,
       onProgress: async (progress) => {
-        try {
-          await ctx.runMutation(internal.playground.setProgress, { runId, progress });
-        } catch {
-          // Best effort: a failed progress write must not abort the sandbox run.
-        }
+        await ctx.runMutation(internal.playground.setProgress, { runId, progress });
       },
     });
     const output = cleanReproOutput(live.output);
