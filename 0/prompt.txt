@@ -1,0 +1,14 @@
+hey, i want the playground's reproduce step to actually run the crash in a daytona sandbox. right now steps 3 to 6 on https://crashtrail.charancodes.com just show saved seeded data, and i want "reproduced" to be real.
+
+here's what i have in mind:
+- when the run gets to the reproduce step, a server side convex action should start a daytona sandbox, check out that scenario's culprit commit, run that scenario's crash, and show what really happened: did it crash, how long it took, and a short cleaned up bit of the output. only label it live if it really ran.
+- do this for both scenarios (vip-coupon at 8e8a7852e2fbb2fc11d3335c98571573b1da9902, guest-invoice at eb3eaed1933a21af37099ca016496151b0a40bb0) if both really reproduce. if one can't, keep that one seeded.
+- the daytona adapter already works in packages/plugin-core/src/sandbox/daytona.ts. it talks to the daytona rest api with plain fetch, so it should be fine to reuse from convex. snapshot daytona-small, api https://app.daytona.io/api. heads up: scripts/repro.mjs exits 0 when the crash happens, so the runner's "reproduced" flag is false for it. decide reproduced from the real output (the 500 / "Crashed as expected"), not the exit code.
+- commands and commits must only come from a fixed server side scenario config. nothing a visitor sends can reach the sandbox command, repo or commit.
+- the playground is open to guests so please protect my daytona credits: a global cap per day, one run at a time (or a short cooldown), a hard timeout, and always delete the sandbox, on success, failure and timeout.
+- if we hit a limit, there's no key, or it errors or times out, fall back to the saved result, labeled seeded with a plain reason. the rest of the run still has to finish. and show some progress in the ui while the sandbox is running, since it takes ~20s.
+- don't change the other seeded steps or make them look live. keep the plugin standalone and don't change it unless you really have to.
+- add tests for the live path, fallback, limits, cleanup and that the key never leaks.
+- update hackathon.md, README and the dashboard README wherever they say the reproduce step is seeded.
+
+the daytona key is in DAYTONA_API_KEY in the env, never print it. please don't commit or push, i'll look at the diff first. run the dashboard tests, typecheck and build when you're done. thanks!
