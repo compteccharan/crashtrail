@@ -1,0 +1,3 @@
+hey, small wording fix. On the incident trace page the step is called "Checkpoint & Culprit Cursor Prompt", but in Entire that session shows up as Grok Build, so calling it Cursor is wrong. Can you rename it to "Checkpoint & Culprit AI Prompt" everywhere it shows up? There's a web test that checks the step titles too, so update that as well.
+
+Please only change labels that call the bug's prompt or session Cursor. Don't touch other Cursor mentions, like the .cursor hooks folder or cursor: pointer in the CSS. Don't commit or push, I'll check the diff first. Thanks!
