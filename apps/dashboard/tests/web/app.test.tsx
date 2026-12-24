@@ -45,7 +45,8 @@ test("an incident opens the full trace, in order, with the real values", async (
     incident.blamedCommitSha,
     incident.checkpointId,
     incident.culpritPrompt.trim(),
-    incident.reproOutput,
+    incident.sandboxRepro!.output,
+    incident.sandboxRepro!.runId,
     incident.diagnosis,
     incident.fixProposal.summary,
   ]) {
@@ -54,11 +55,16 @@ test("an incident opens the full trace, in order, with the real values", async (
   expect(screen.getByRole("region", { name: "Proposed diff" })).toHaveTextContent("if (!coupon.discount) {");
 });
 
-test("the guest incident says what is missing, local or only proposed", () => {
+test("the guest incident links its real Sentry issue and shows the sandbox repro", () => {
   renderApp("#/incidents/guest-invoice");
-  expect(screen.getByText("No Sentry issue yet")).toBeInTheDocument();
-  expect(screen.getByText("Not sent to Sentry yet")).toBeInTheDocument();
-  expect(screen.getByText("Reproduced locally, not in a sandbox")).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "CRASHTRAIL-DEMO-15" })).toHaveAttribute(
+    "href",
+    "https://charancodes.sentry.io/issues/170519171/",
+  );
+  expect(screen.getByText("Sentry issue CRASHTRAIL-DEMO-15")).toBeInTheDocument();
+  expect(screen.queryByText("No Sentry issue yet")).not.toBeInTheDocument();
+  expect(screen.queryByText(/locally/)).not.toBeInTheDocument();
+  expect(screen.getByText("Reproduced in a Daytona sandbox")).toBeInTheDocument();
   expect(screen.getByText("Proposal only, not applied")).toBeInTheDocument();
 });
 
