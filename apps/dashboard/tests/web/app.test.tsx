@@ -35,7 +35,7 @@ test("an incident opens the full trace, in order, with the real values", async (
     "Sentry Error",
     "Stack Frame & git blame",
     "Entire Commit & Trail #31",
-    "Checkpoint & Culprit Cursor Prompt",
+    "Checkpoint & Culprit AI Prompt",
     "Sandbox Repro",
     "Fix Trail Proposal",
   ]);
