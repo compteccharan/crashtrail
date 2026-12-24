@@ -65,7 +65,7 @@ test("seeding twice keeps one row per incident and pattern", async () => {
   expect(await t.query(api.patterns.list, {})).toHaveLength(1);
 });
 
-test("incidents carry the full ordered timeline, and only the coupon crash has Sentry ids", async () => {
+test("incidents carry the full ordered timeline, and both crashes link real Sentry issues", async () => {
   const t = setup();
   await t.mutation(internal.seed.seed, {});
   const incidents = await t.query(api.incidents.list, {});
@@ -77,8 +77,14 @@ test("incidents carry the full ordered timeline, and only the coupon crash has S
     sentryIssueId: "CRASHTRAIL-DEMO-1",
     sentryEventId: "7d87ff87513c4921909b6cb6b197b3c5",
   });
-  expect(byScenario["guest-invoice"]).not.toHaveProperty("sentryIssueId");
-  expect(byScenario["guest-invoice"]).not.toHaveProperty("sentryEventId");
+  expect(byScenario["guest-invoice"]).toMatchObject({
+    sentryIssueId: "CRASHTRAIL-DEMO-15",
+    sentryEventId: "d63ed06f46b041c5bc8eff1c86fa6390",
+  });
+  for (const incident of incidents) {
+    expect(incident.reproOutput).toContain("Reproduced in a Daytona sandbox");
+    expect(incident.timeline.find((entry) => entry.step === "reproduced")?.note).toBe("Reproduced in a Daytona sandbox");
+  }
 });
 
 test("without a demo target, a run is simulated through every step", async () => {
@@ -532,4 +538,81 @@ test("a failed sandbox is deleted and does not leak the Daytona key", async () =
   expect(daytona.deletes()).toBeGreaterThan(0);
   expect(JSON.stringify(run)).not.toContain(DAYTONA_KEY);
   expect(JSON.stringify(vi.mocked(console.warn).mock.calls)).not.toContain(DAYTONA_KEY);
+});
+
+test("a Sentry event that shows up late turns step 2 live in the background, with the real issue", async () => {
+  vi.stubEnv("SENTRY_AUTH_TOKEN", SENTRY_TOKEN);
+  let firstAskedAt: number | undefined;
+  stubLiveCrash((path, runId) => {
+    firstAskedAt ??= Date.now();
+    // Sentry lists the new issue only 14 seconds after the first lookup.
+    if (Date.now() - firstAskedAt < 14_000) {
+      return Response.json([]);
+    }
+    return path.endsWith("/events/latest/")
+      ? Response.json({
+          eventID: "late123",
+          fingerprints: [fingerprintHash(["demo", runId])],
+          metadata: { type: "TypeError", value: "boom" },
+        })
+      : Response.json([{ id: "9", shortId: "CRASHTRAIL-DEMO-9", permalink: "https://charancodes.sentry.io/issues/9/" }]);
+  });
+  const t = setup();
+  const { run } = await trigger(t, "vip-coupon");
+  expect(run.status).toBe("completed");
+  expect(sentryStep(run)).toMatchObject({
+    source: "live",
+    detail: "Sentry recorded this run's crash as CRASHTRAIL-DEMO-9. TypeError: boom",
+  });
+  expect(run).toMatchObject({
+    sentryIssueId: "CRASHTRAIL-DEMO-9",
+    sentryEventId: "late123",
+    sentryIssueUrl: "https://charancodes.sentry.io/issues/9/",
+  });
+});
+
+test("step 2 says it is still checking while it waits, and never turns live for another run's event", async () => {
+  vi.stubEnv("SENTRY_AUTH_TOKEN", SENTRY_TOKEN);
+  stubLiveCrash((path) =>
+    path.endsWith("/events/latest/")
+      ? Response.json({ eventID: "other", fingerprints: [fingerprintHash(["demo", "vip-coupon-someone-else"])] })
+      : Response.json([{ id: "8", shortId: "CRASHTRAIL-DEMO-8", firstSeen: new Date().toISOString() }]),
+  );
+  const t = setup();
+  vi.useFakeTimers();
+  const { runId } = await t.action(api.playground.triggerLiveCrash, { scenario: "vip-coupon" });
+  // Past the first lookup, before the background checks give up.
+  await vi.advanceTimersByTimeAsync(14_000);
+  const waiting = (await t.query(api.playground.getRun, { runId: runId! }))!;
+  expect(sentryStep(waiting).source).toBe("simulated");
+  expect(sentryStep(waiting).detail).toContain("Still checking Sentry");
+
+  await t.finishAllScheduledFunctions(vi.runAllTimers);
+  const run = (await t.query(api.playground.getRun, { runId: runId! }))!;
+  expect(run.status).toBe("completed");
+  expect(sentryStep(run).source).toBe("simulated");
+  expect(sentryStep(run).detail).toContain("Simulated: Sentry didn't show this run's event yet.");
+  expect(run).not.toHaveProperty("sentryIssueId");
+});
+
+test("a successful sandbox repro is recorded on the incident, and a failed one is not", async () => {
+  const t = setup();
+  await t.mutation(internal.seed.seed, {});
+  vi.stubEnv("DAYTONA_API_KEY", DAYTONA_KEY);
+  stubDaytona();
+  const { run } = await trigger(t, "vip-coupon");
+  const incident = async () =>
+    (await t.query(api.incidents.list, {})).find((entry) => entry.scenario === "vip-coupon")!;
+  let vip = await incident();
+  expect(vip.reproOutput).toBe(reproducedStep(run).detail + " Playground run " + run.runId + ".");
+  expect(vip.timeline.find((entry) => entry.step === "reproduced")?.note).toBe("Reproduced in a Daytona sandbox");
+
+  await t.mutation(internal.seed.seed, {});
+  vi.spyOn(console, "warn").mockImplementation(() => {});
+  stubDaytona((command) =>
+    command.includes("git clone") ? execResponse(0) : execResponse(1, "npm error network registry timeout"),
+  );
+  await trigger(t, "vip-coupon");
+  vip = await incident();
+  expect(vip.reproOutput).toBe(SEED_INCIDENTS.find((entry) => entry.scenario === "vip-coupon")!.reproOutput);
 });

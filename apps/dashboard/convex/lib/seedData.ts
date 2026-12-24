@@ -29,7 +29,7 @@ export const SEED_INCIDENTS: WithoutSystemFields<Doc<"incidents">>[] = [
     transcriptSnippet: "or the code assuming coupon.discount is always there.",
     reproStatus: "reproduced",
     reproOutput:
-      'Sent the demo payload (coupon VIP20 with no discount) to a local demo target, not a sandbox, with Sentry reporting off. POST /checkout/apply-coupon returned HTTP 500 {"error":"Internal server error"}.',
+      'Reproduced in a Daytona sandbox at 8e8a785 in 8.2s. POST http://localhost:4000/checkout/apply-coupon 500 {"error":"Internal server error"} Crashed as expected. Sentry fingerprint: ["demo", "coupon-1798114022422"] Playground run vip-coupon-09de9eea-a282-4583-a57b-eae91fd5bc6d.',
     diagnosis:
       "The endpoint checks coupon.code but never checks coupon.discount. A coupon without a discount passes validation, then reading coupon.discount.type throws. The prompt asked for this bug on purpose, for the demo.",
     fixProposal: {
@@ -55,13 +55,16 @@ export const SEED_INCIDENTS: WithoutSystemFields<Doc<"incidents">>[] = [
       { step: "sentry_caught", status: "done", note: "Sentry issue CRASHTRAIL-DEMO-1" },
       { step: "blamed", status: "done" },
       { step: "checkpoint_found", status: "done" },
-      { step: "reproduced", status: "done", note: "Reproduced locally, not in a sandbox" },
+      { step: "reproduced", status: "done", note: "Reproduced in a Daytona sandbox" },
       { step: "fix_ready", status: "done", note: "Proposal only, not applied" },
     ],
   },
   {
     title: "Guest checkout without a billing profile crashes invoices",
     scenario: "guest-invoice",
+    sentryIssueId: "CRASHTRAIL-DEMO-15",
+    sentryEventId: "d63ed06f46b041c5bc8eff1c86fa6390",
+    sentryIssueUrl: "https://charancodes.sentry.io/issues/170519171/",
     errorType: "TypeError",
     errorMessage: "Cannot read properties of undefined (reading 'timezone')",
     endpoint: "POST /invoices/format-customer",
@@ -78,7 +81,7 @@ export const SEED_INCIDENTS: WithoutSystemFields<Doc<"incidents">>[] = [
       "please leave a realistic slip in where the code just reads customer.billingProfile.timezone without checking",
     reproStatus: "reproduced",
     reproOutput:
-      'Sent the demo payload (a guest customer with no billingProfile) to a local demo target, not a sandbox, with Sentry reporting off. POST /invoices/format-customer returned HTTP 500 {"error":"Internal server error"}.',
+      'Reproduced in a Daytona sandbox at eb3eaed in 8.5s. POST http://localhost:4000/invoices/format-customer 500 {"error":"Internal server error"} Crashed as expected. Sentry fingerprint: ["demo", "invoice-1798080278423"] Playground run guest-invoice-a4301546-8f91-4d91-8674-34fb2ccd42dc.',
     diagnosis:
       "The endpoint checks customer.name but never checks customer.billingProfile. Guest checkouts can have no billing profile, so reading its timezone throws. A null timezone throws too, on the trim() call. The prompt asked for this bug on purpose, for the demo.",
     fixProposal: {
@@ -98,11 +101,11 @@ export const SEED_INCIDENTS: WithoutSystemFields<Doc<"incidents">>[] = [
 `,
     },
     timeline: [
-      { step: "triggered", status: "done", note: "Triggered locally" },
-      { step: "sentry_caught", status: "skipped", note: "Not sent to Sentry yet" },
+      { step: "triggered", status: "done" },
+      { step: "sentry_caught", status: "done", note: "Sentry issue CRASHTRAIL-DEMO-15" },
       { step: "blamed", status: "done" },
       { step: "checkpoint_found", status: "done" },
-      { step: "reproduced", status: "done", note: "Reproduced locally, not in a sandbox" },
+      { step: "reproduced", status: "done", note: "Reproduced in a Daytona sandbox" },
       { step: "fix_ready", status: "done", note: "Proposal only, not applied" },
     ],
   },

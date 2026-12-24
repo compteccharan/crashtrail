@@ -149,7 +149,19 @@ export const runPipeline = internalAction({
             sentryIssueUrl: issueUrl,
           });
         } else {
-          await complete("sentry_caught", "simulated", describeMissingEvent(lookup, runId));
+          const worthRechecking = lookup.status !== "no_token" && !isPermanentApiError(lookup);
+          await complete(
+            "sentry_caught",
+            "simulated",
+            worthRechecking ? describePendingEvent(runId) : describeMissingEvent(lookup, runId),
+          );
+          if (worthRechecking) {
+            // Sentry often lists a new issue 5 to 15 seconds after the crash, sometimes after the first lookup ends.
+            await ctx.scheduler.runAfter(RECHECK_WAIT_MS, internal.playground.recheckSentry, {
+              runId,
+              startedAt,
+            });
+          }
         }
       } else {
         await complete("sentry_caught", "simulated", "Simulated: the crash wasn't live, so Sentry wasn't checked.");
@@ -185,6 +197,115 @@ export const runPipeline = internalAction({
     }
   },
 });
+
+/** How long after the run started the background Sentry checks keep going. */
+const RECHECK_UNTIL_MS = 90_000;
+const RECHECK_WAIT_MS = 3_000;
+/** One background check: a single pass over the newest issues, plus a retry if that pass fails. */
+const RECHECK_LOOKUP_MS = 6_000;
+
+/**
+ * Keeps looking for a run's Sentry event after step 2 gave up waiting, while the rest of the run carries on.
+ * Marks the step live only when this run's own event is found. Otherwise tries again, and once the time is up
+ * leaves the step simulated with the usual fallback text.
+ */
+export const recheckSentry = internalAction({
+  args: { runId: v.string(), startedAt: v.number() },
+  handler: async (ctx, { runId, startedAt }) => {
+    const lookup = await findRunEvent({
+      token: process.env.SENTRY_AUTH_TOKEN,
+      org: process.env.SENTRY_ORG,
+      project: process.env.SENTRY_PROJECT,
+      runId,
+      startedAt,
+      totalMs: RECHECK_LOOKUP_MS,
+    });
+    if (lookup.status === "found") {
+      await ctx.runMutation(internal.playground.confirmSentryEvent, { runId, event: lookup.event });
+      return;
+    }
+    if (
+      lookup.status === "no_token" ||
+      isPermanentApiError(lookup) ||
+      Date.now() + RECHECK_WAIT_MS >= startedAt + RECHECK_UNTIL_MS
+    ) {
+      await ctx.runMutation(internal.playground.giveUpOnSentryEvent, {
+        runId,
+        detail: describeMissingEvent(lookup, runId),
+      });
+      return;
+    }
+    await ctx.scheduler.runAfter(RECHECK_WAIT_MS, internal.playground.recheckSentry, {
+      runId,
+      startedAt,
+    });
+  },
+});
+
+const sentryEventValidator = v.object({
+  issueId: v.string(),
+  issueUrl: v.string(),
+  eventId: v.string(),
+  error: v.string(),
+});
+
+/** Turns a still-simulated Sentry step live, with the real issue. Does nothing if the step isn't waiting. */
+export const confirmSentryEvent = internalMutation({
+  args: { runId: v.string(), event: sentryEventValidator },
+  handler: async (ctx, { runId, event }) => {
+    const run = await ctx.db
+      .query("crashRuns")
+      .withIndex("by_runId", (q) => q.eq("runId", runId))
+      .unique();
+    const index = run?.updates.findIndex((update) => update.step === "sentry_caught") ?? -1;
+    if (!run || index < 0 || run.updates[index]!.source !== "simulated" || run.sentryIssueId) {
+      return;
+    }
+    const { issueId, issueUrl, eventId, error } = event;
+    const updates = [...run.updates];
+    updates[index] = {
+      ...updates[index]!,
+      at: Date.now(),
+      source: "live",
+      detail: "Sentry recorded this run's crash as " + issueId + ". " + error,
+    };
+    await ctx.db.patch(run._id, { updates, sentryIssueId: issueId, sentryEventId: eventId, sentryIssueUrl: issueUrl });
+  },
+});
+
+/** Stops waiting for Sentry and writes the fallback text. Leaves a step that already turned live alone. */
+export const giveUpOnSentryEvent = internalMutation({
+  args: { runId: v.string(), detail: v.string() },
+  handler: async (ctx, { runId, detail }) => {
+    const run = await ctx.db
+      .query("crashRuns")
+      .withIndex("by_runId", (q) => q.eq("runId", runId))
+      .unique();
+    const index = run?.updates.findIndex((update) => update.step === "sentry_caught") ?? -1;
+    if (!run || index < 0 || run.updates[index]!.source !== "simulated" || run.sentryIssueId) {
+      return;
+    }
+    const updates = [...run.updates];
+    updates[index] = { ...updates[index]!, detail };
+    await ctx.db.patch(run._id, { updates });
+  },
+});
+
+function isPermanentApiError(lookup: SentryLookup): boolean {
+  return (
+    lookup.status === "api_error" &&
+    lookup.httpStatus !== undefined &&
+    lookup.httpStatus < 500 &&
+    lookup.httpStatus !== 429
+  );
+}
+
+function describePendingEvent(runId: string): string {
+  return (
+    "Still checking Sentry for this run's event. Sentry can take a few more seconds to list a new issue. " +
+    'Fingerprint ["demo", "' + runId + '"].'
+  );
+}
 
 /** Saves a finished step and moves the run to the next one. Ignores steps that are not current. */
 export const completeStep = internalMutation({
@@ -349,6 +470,13 @@ async function reproduce(ctx: ActionCtx, runId: string, scenario: Scenario, seed
     });
     const output = cleanReproOutput(live.output);
     const crashed = crashedAsExpected(live.output);
+    if (crashed) {
+      await ctx.runMutation(internal.incidents.recordSandboxRepro, {
+        scenario,
+        runId,
+        detail: describeLiveRepro({ commitSha: request.commitSha, durationMs: live.durationMs, crashed, output }),
+      });
+    }
     await finish(
       "live",
       describeLiveRepro({ commitSha: request.commitSha, durationMs: live.durationMs, crashed, output }),

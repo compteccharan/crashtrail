@@ -35,6 +35,8 @@ type LookupOptions = {
   runId: string;
   /** When the run started, in ms. */
   startedAt: number;
+  /** How long to keep retrying, in ms. Defaults to TOTAL_MS. */
+  totalMs?: number;
 };
 
 type Issue = { id: string; shortId: string; title?: string; permalink?: string; firstSeen?: string };
@@ -68,7 +70,7 @@ export async function findRunEvent(options: LookupOptions, fetchFn: typeof fetch
   const latestEvent = (issueId: string) =>
     `/organizations/${encodeURIComponent(org)}/issues/${encodeURIComponent(issueId)}/events/latest/`;
   const hash = fingerprintHash(["demo", options.runId]);
-  const deadline = Date.now() + TOTAL_MS;
+  const deadline = Date.now() + (options.totalMs ?? TOTAL_MS);
   const otherRuns = new Set<string>();
 
   const get = async (path: string): Promise<unknown> => {
