@@ -45,7 +45,7 @@ function Trace({ incident }: { incident: Incident }) {
     },
     {
       id: "prompt",
-      title: "Checkpoint & Culprit Cursor Prompt",
+      title: "Checkpoint & Culprit AI Prompt",
       step: "checkpoint_found",
       body: <Prompt incident={incident} />,
     },
