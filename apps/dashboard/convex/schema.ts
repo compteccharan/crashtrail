@@ -100,9 +100,20 @@ export default defineSchema({
     updates: v.array(
       v.object({ step: stepValidator, at: v.number(), source: stepSourceValidator, detail: v.string() }),
     ),
+    /** Shown while the reproduce step is running a Daytona sandbox. Cleared when that step finishes. */
+    progress: v.optional(v.string()),
   })
     .index("by_runId", ["runId"])
     .index("by_owner", ["owner"]),
 
   crashPatterns: defineTable(patternFields).index("by_key", ["key"]),
+
+  /** One row that serializes playground Daytona sandboxes and counts them per UTC day. */
+  daytonaQuota: defineTable({
+    key: v.literal("global"),
+    day: v.string(),
+    used: v.number(),
+    busyUntil: v.optional(v.number()),
+    busyRunId: v.optional(v.string()),
+  }).index("by_key", ["key"]),
 });

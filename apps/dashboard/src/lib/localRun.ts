@@ -30,7 +30,10 @@ export function startLocalRun(scenario: Scenario, onChange: (run: Run) => void):
       detail: `Entire checkpoint ${incident.checkpointId}.`,
       result: { checkpointId: incident.checkpointId, trailUrl: incident.trailUrl },
     },
-    reproduced: { source: "seeded", detail: incident.reproOutput },
+    reproduced: {
+      source: "seeded",
+      detail: `Seeded: this run is simulated in this browser, so no sandbox was used. ${incident.reproOutput}`,
+    },
     fix_ready: {
       source: "seeded",
       detail: incident.fixProposal.summary,

@@ -2,9 +2,11 @@ import { convexTest } from "convex-test";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { api, internal } from "../convex/_generated/api";
 import { SEED_INCIDENTS } from "../convex/lib/seedData";
+import { describeSeededRepro, MAX_DAYTONA_RUNS_PER_DAY, utcDay } from "../convex/lib/repro";
 import { fingerprintHash } from "../convex/lib/sentry";
 import { STEPS } from "../convex/lib/steps";
 import schema from "../convex/schema";
+import { CRASH_OUTPUT, execResponse, fakeDaytona, sandboxResponse } from "./fake-daytona";
 
 const modules = import.meta.glob("../convex/**/*.ts");
 const setup = () => convexTest(schema, modules);
@@ -16,6 +18,8 @@ beforeEach(() => {
   vi.stubEnv("SENTRY_AUTH_TOKEN", "");
   vi.stubEnv("SENTRY_ORG", "");
   vi.stubEnv("SENTRY_PROJECT", "");
+  vi.stubEnv("DAYTONA_API_KEY", "");
+  vi.stubEnv("DAYTONA_API_URL", "");
 });
 afterEach(() => {
   vi.useRealTimers();
@@ -286,4 +290,206 @@ test("a step that is not current is ignored", async () => {
     result: {},
   });
   expect(await t.query(api.playground.getRun, { runId: "r" })).toMatchObject({ currentStep: "triggered", updates: [] });
+});
+
+const DAYTONA_KEY = "dtn_playground-secret";
+
+function stubDaytona(exec?: (command: string) => Response) {
+  const daytona = fakeDaytona({
+    exec: ({ command }) =>
+      exec?.(command) ?? (command.includes("git clone") ? execResponse(0) : execResponse(0, CRASH_OUTPUT)),
+  });
+  vi.stubGlobal("fetch", daytona.fetch);
+  return daytona;
+}
+
+const reproducedStep = (run: Awaited<ReturnType<typeof trigger>>["run"]) =>
+  run.updates.find(({ step }) => step === "reproduced")!;
+
+test("a Daytona sandbox run labels reproduce live from the crash output, not the exit code", async () => {
+  const t = setup();
+  await t.mutation(internal.seed.seed, {});
+  vi.stubEnv("DAYTONA_API_KEY", DAYTONA_KEY);
+  const daytona = stubDaytona();
+  const { run } = await trigger(t, "vip-coupon");
+  expect(reproducedStep(run).source).toBe("live");
+  expect(reproducedStep(run).detail).toContain("Reproduced in a Daytona sandbox at 8e8a785");
+  expect(reproducedStep(run).detail).toContain("Crashed as expected");
+  expect(run.updates.filter((update) => update.source === "live").map((update) => update.step)).toEqual(["reproduced"]);
+  expect(run.updates.find((update) => update.step === "blamed")?.source).toBe("seeded");
+  expect(run.updates.find((update) => update.step === "checkpoint_found")?.source).toBe("seeded");
+  expect(run.updates.find((update) => update.step === "fix_ready")?.source).toBe("seeded");
+  expect(daytona.execs[0]?.command).toContain("8e8a7852e2fbb2fc11d3335c98571573b1da9902");
+  expect(daytona.execs[1]?.command).toContain("scripts/repro-coupon.mjs");
+  expect(daytona.execs[1]?.command).not.toContain(run.runId);
+  expect(daytona.sandboxDeletes()).toBe(1);
+  expect(JSON.stringify(run)).not.toContain(DAYTONA_KEY);
+  expect(run).not.toHaveProperty("progress");
+});
+
+test("guest-invoice also reproduces live when the sandbox output shows the crash", async () => {
+  const t = setup();
+  await t.mutation(internal.seed.seed, {});
+  vi.stubEnv("DAYTONA_API_KEY", DAYTONA_KEY);
+  const daytona = stubDaytona((command) =>
+    command.includes("git clone")
+      ? execResponse(0)
+      : execResponse(
+          0,
+          'POST http://localhost:4000/invoices/format-customer\n500 {"error":"Internal server error"}\nCrashed as expected.',
+        ),
+  );
+  const { run } = await trigger(t, "guest-invoice");
+  expect(reproducedStep(run)).toMatchObject({ source: "live" });
+  expect(reproducedStep(run).detail).toContain("eb3eaed");
+  expect(daytona.execs[0]?.command).toContain("eb3eaed1933a21af37099ca016496151b0a40bb0");
+  expect(daytona.execs[1]?.command).toContain("scripts/repro-invoice.mjs");
+});
+
+test.each([
+  ["there is no key", async () => {}, "no_key"],
+  [
+    "the sandbox fails",
+    async () => {
+      vi.stubEnv("DAYTONA_API_KEY", DAYTONA_KEY);
+      stubDaytona(() => execResponse(1, `clone failed ${DAYTONA_KEY}`));
+    },
+    "error",
+  ],
+  [
+    "the sandbox times out",
+    async () => {
+      vi.stubEnv("DAYTONA_API_KEY", DAYTONA_KEY);
+      stubDaytona((command) =>
+        command.includes("git clone") ? execResponse(0) : Response.json({ message: "timeout" }, { status: 504 }),
+      );
+    },
+    "timeout",
+  ],
+] as const)("reproduce stays seeded and the run still finishes when %s", async (_name, arrange, reason) => {
+  const t = setup();
+  await t.mutation(internal.seed.seed, {});
+  vi.spyOn(console, "warn").mockImplementation(() => {});
+  await arrange();
+  const { run } = await trigger(t, "vip-coupon");
+  expect(run.status).toBe("completed");
+  expect(reproducedStep(run).source).toBe("seeded");
+  expect(reproducedStep(run).detail).toBe(
+    describeSeededRepro(reason, SEED_INCIDENTS.find((incident) => incident.scenario === "vip-coupon")!.reproOutput),
+  );
+  expect(JSON.stringify(run)).not.toContain(DAYTONA_KEY);
+});
+
+test("the daily Daytona cap falls back to the seeded reproduce result", async () => {
+  const t = setup();
+  await t.mutation(internal.seed.seed, {});
+  vi.stubEnv("DAYTONA_API_KEY", DAYTONA_KEY);
+  const fetchFn = vi.fn<typeof fetch>();
+  vi.stubGlobal("fetch", fetchFn);
+  await t.run((ctx) =>
+    ctx.db.insert("daytonaQuota", { key: "global", day: utcDay(), used: MAX_DAYTONA_RUNS_PER_DAY }),
+  );
+  const { run } = await trigger(t, "vip-coupon");
+  expect(reproducedStep(run).source).toBe("seeded");
+  expect(reproducedStep(run).detail).toContain("the daily Daytona sandbox limit was reached");
+  expect(fetchFn).not.toHaveBeenCalled();
+  expect(run.status).toBe("completed");
+});
+
+test("a second sandbox is refused while one is already running", async () => {
+  const t = setup();
+  await t.mutation(internal.seed.seed, {});
+  vi.stubEnv("DAYTONA_API_KEY", DAYTONA_KEY);
+  const fetchFn = vi.fn<typeof fetch>();
+  vi.stubGlobal("fetch", fetchFn);
+  await t.run((ctx) =>
+    ctx.db.insert("daytonaQuota", {
+      key: "global",
+      day: utcDay(),
+      used: 1,
+      busyUntil: Date.now() + 60_000,
+      busyRunId: "other-run",
+    }),
+  );
+  const { run } = await trigger(t, "guest-invoice");
+  expect(reproducedStep(run).source).toBe("seeded");
+  expect(reproducedStep(run).detail).toContain("another Daytona sandbox is already running");
+  expect(fetchFn).not.toHaveBeenCalled();
+});
+
+test("a hard timeout deletes the sandbox before the Daytona slot is released", async () => {
+  const t = setup();
+  await t.mutation(internal.seed.seed, {});
+  vi.spyOn(console, "warn").mockImplementation(() => {});
+  vi.stubEnv("DAYTONA_API_KEY", DAYTONA_KEY);
+  vi.useFakeTimers();
+
+  let deleted = false;
+  let releasedBeforeDelete = false;
+  const daytona = fakeDaytona({
+    exec: ({ command }) => (command.includes("git clone") ? execResponse(0) : execResponse(0, CRASH_OUTPUT)),
+    remove: () => {
+      deleted = true;
+      return sandboxResponse({ state: "destroying" });
+    },
+  });
+  vi.stubGlobal("fetch", (input: string | URL, init?: RequestInit) => {
+    const url = String(input);
+    if (url.endsWith("/process/execute")) {
+      const body = JSON.parse(String(init?.body)) as { command?: string };
+      if (!body.command?.includes("git clone")) {
+        return new Promise((_resolve, reject) => {
+          init?.signal?.addEventListener("abort", () => reject(init.signal?.reason ?? new Error("aborted")));
+        });
+      }
+    }
+    if (url.includes("/sandbox/") && init?.method === "DELETE") {
+      return t.run(async (ctx) => {
+        const quota = await ctx.db
+          .query("daytonaQuota")
+          .withIndex("by_key", (q) => q.eq("key", "global"))
+          .unique();
+        if (!quota?.busyRunId) {
+          releasedBeforeDelete = true;
+        }
+        deleted = true;
+        return sandboxResponse({ state: "destroying" });
+      });
+    }
+    return daytona.fetch(input, init);
+  });
+
+  const { runId } = await t.action(api.playground.triggerLiveCrash, { scenario: "vip-coupon" });
+  if (runId === null) {
+    throw new Error("The run was throttled");
+  }
+  await t.finishAllScheduledFunctions(vi.runAllTimers);
+  const run = (await t.query(api.playground.getRun, { runId }))!;
+  expect(run.status).toBe("completed");
+  expect(reproducedStep(run).source).toBe("seeded");
+  expect(reproducedStep(run).detail).toContain("the Daytona sandbox timed out");
+  expect(deleted).toBe(true);
+  expect(releasedBeforeDelete).toBe(false);
+  const quota = await t.run((ctx) =>
+    ctx.db
+      .query("daytonaQuota")
+      .withIndex("by_key", (q) => q.eq("key", "global"))
+      .unique(),
+  );
+  expect(quota?.busyRunId).toBeUndefined();
+});
+
+test("a failed sandbox is deleted and does not leak the Daytona key", async () => {
+  const t = setup();
+  await t.mutation(internal.seed.seed, {});
+  vi.spyOn(console, "warn").mockImplementation(() => {});
+  vi.stubEnv("DAYTONA_API_KEY", DAYTONA_KEY);
+  const daytona = stubDaytona(() => {
+    throw new Error(`network down ${DAYTONA_KEY}`);
+  });
+  const { run } = await trigger(t, "vip-coupon");
+  expect(reproducedStep(run).source).toBe("seeded");
+  expect(daytona.deletes()).toBeGreaterThan(0);
+  expect(JSON.stringify(run)).not.toContain(DAYTONA_KEY);
+  expect(JSON.stringify(vi.mocked(console.warn).mock.calls)).not.toContain(DAYTONA_KEY);
 });

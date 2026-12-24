@@ -3,8 +3,21 @@ import { api, internal } from "./_generated/api";
 import type { Doc } from "./_generated/dataModel";
 import { action, internalAction, internalMutation, query, type ActionCtx } from "./_generated/server";
 import { recallPattern, storePattern, summarizeRootCause } from "./lib/ai";
+import { runDaytonaRepro } from "./lib/daytona";
 import { callDemoTarget, type CrashOutcome } from "./lib/demoTarget";
-import { scenarioValidator } from "./lib/scenarios";
+import {
+  crashedAsExpected,
+  cleanReproOutput,
+  DAYTONA_LOCK_MS,
+  describeLiveRepro,
+  describeSeededRepro,
+  MAX_DAYTONA_RUNS_PER_DAY,
+  REPRO_TIMEOUT_MS,
+  reproRequest,
+  utcDay,
+  type ReproFallbackReason,
+} from "./lib/repro";
+import { scenarioValidator, type Scenario } from "./lib/scenarios";
 import { findRunEvent, type SentryLookup } from "./lib/sentry";
 import { nextStep, STEPS, stepValidator, type Step } from "./lib/steps";
 import { runModeValidator, runResultFields, stepSourceValidator } from "./schema";
@@ -164,7 +177,7 @@ export const runPipeline = internalAction({
         checkpointId: incident.checkpointId,
         trailUrl: incident.trailUrl,
       });
-      await complete("reproduced", "seeded", incident.reproOutput);
+      await reproduce(ctx, runId, scenario, incident.reproOutput);
       await complete("fix_ready", "seeded", incident.fixProposal.summary, await analyze(ctx, incident));
     } catch (error) {
       await ctx.runMutation(internal.playground.failRun, { runId });
@@ -196,6 +209,7 @@ export const completeStep = internalMutation({
       ...result,
       currentStep: next ?? step,
       status: next ? "running" : "completed",
+      progress: undefined,
       updates: [...run.updates, { step, at: Date.now(), source, detail }],
     });
 
@@ -216,7 +230,66 @@ export const failRun = internalMutation({
       .withIndex("by_runId", (q) => q.eq("runId", runId))
       .unique();
     if (run?.status === "running") {
-      await ctx.db.patch(run._id, { status: "failed" });
+      await ctx.db.patch(run._id, { status: "failed", progress: undefined });
+    }
+  },
+});
+
+/** Updates the in-progress reproduce message. Ignores runs that have already left that step. */
+export const setProgress = internalMutation({
+  args: { runId: v.string(), progress: v.string() },
+  handler: async (ctx, { runId, progress }) => {
+    const run = await ctx.db
+      .query("crashRuns")
+      .withIndex("by_runId", (q) => q.eq("runId", runId))
+      .unique();
+    if (!run || run.status !== "running" || run.currentStep !== "reproduced") {
+      return;
+    }
+    await ctx.db.patch(run._id, { progress });
+  },
+});
+
+/**
+ * Takes the global Daytona slot, or returns why this run must use the seeded result.
+ * The check and the increment share a transaction, so two runs cannot both start a sandbox.
+ */
+export const claimDaytonaSlot = internalMutation({
+  args: { runId: v.string() },
+  handler: async (ctx, { runId }): Promise<{ ok: true } | { ok: false; reason: ReproFallbackReason }> => {
+    const now = Date.now();
+    const day = utcDay(now);
+    const quota = await ctx.db
+      .query("daytonaQuota")
+      .withIndex("by_key", (q) => q.eq("key", "global"))
+      .unique();
+    const used = quota && quota.day === day ? quota.used : 0;
+    if (quota?.busyUntil && quota.busyUntil > now && quota.busyRunId !== runId) {
+      return { ok: false, reason: "busy" };
+    }
+    if (used >= MAX_DAYTONA_RUNS_PER_DAY) {
+      return { ok: false, reason: "daily_limit" };
+    }
+    const next = { key: "global" as const, day, used: used + 1, busyUntil: now + DAYTONA_LOCK_MS, busyRunId: runId };
+    if (quota) {
+      await ctx.db.patch(quota._id, next);
+    } else {
+      await ctx.db.insert("daytonaQuota", next);
+    }
+    return { ok: true };
+  },
+});
+
+/** Releases the Daytona slot if this run still holds it. */
+export const releaseDaytonaSlot = internalMutation({
+  args: { runId: v.string() },
+  handler: async (ctx, { runId }) => {
+    const quota = await ctx.db
+      .query("daytonaQuota")
+      .withIndex("by_key", (q) => q.eq("key", "global"))
+      .unique();
+    if (quota?.busyRunId === runId) {
+      await ctx.db.patch(quota._id, { busyUntil: undefined, busyRunId: undefined });
     }
   },
 });
@@ -231,6 +304,67 @@ function throttleMs(startTimes: number[], now: number): number {
   const newest = startTimes[0] ?? -Infinity;
   const oldestInFullWindow = startTimes[MAX_RUNS_PER_WINDOW - 1] ?? -Infinity;
   return Math.max(0, newest + RUN_COOLDOWN_MS - now, oldestInFullWindow + RUN_WINDOW_MS - now);
+}
+
+/**
+ * Runs the scenario's crash in a Daytona sandbox when that is allowed, and otherwise keeps the seeded result.
+ * Commands, the clone URL, and the commit come only from `reproRequest`.
+ */
+async function reproduce(ctx: ActionCtx, runId: string, scenario: Scenario, seededOutput: string) {
+  const finish = async (source: StepSource, detail: string) => {
+    await ctx.runMutation(internal.playground.completeStep, {
+      runId,
+      step: "reproduced",
+      source,
+      detail,
+      result: {},
+    });
+    await new Promise((resolve) => setTimeout(resolve, STEP_DELAY_MS));
+  };
+
+  const apiKey = process.env.DAYTONA_API_KEY?.trim();
+  if (!apiKey) {
+    await finish("seeded", describeSeededRepro("no_key", seededOutput));
+    return;
+  }
+
+  const claim = await ctx.runMutation(internal.playground.claimDaytonaSlot, { runId });
+  if (!claim.ok) {
+    await finish("seeded", describeSeededRepro(claim.reason, seededOutput));
+    return;
+  }
+
+  const request = reproRequest(scenario);
+  try {
+    const live = await runDaytonaRepro({
+      apiKey,
+      cloneUrl: request.cloneUrl,
+      commitSha: request.commitSha,
+      command: request.command,
+      timeoutMs: REPRO_TIMEOUT_MS,
+      apiUrl: process.env.DAYTONA_API_URL,
+      onProgress: async (progress) => {
+        await ctx.runMutation(internal.playground.setProgress, { runId, progress });
+      },
+    });
+    const output = cleanReproOutput(live.output, [apiKey]);
+    const crashed = crashedAsExpected(live.output);
+    await finish(
+      "live",
+      describeLiveRepro({ commitSha: request.commitSha, durationMs: live.durationMs, crashed, output }),
+    );
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    const reason: ReproFallbackReason = /timed out/i.test(message) ? "timeout" : "error";
+    console.warn(redactSecret(`Playground Daytona reproduce failed: ${message}`, apiKey));
+    await finish("seeded", describeSeededRepro(reason, seededOutput));
+  } finally {
+    await ctx.runMutation(internal.playground.releaseDaytonaSlot, { runId });
+  }
+}
+
+function redactSecret(text: string, secret: string): string {
+  return secret ? text.replaceAll(secret, "[redacted]") : text;
 }
 
 /** Uses Gemini and Supermemory when their keys are set, and the seeded diagnosis and pattern otherwise. */

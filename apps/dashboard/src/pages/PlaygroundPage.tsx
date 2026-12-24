@@ -248,6 +248,7 @@ function RunPanel({ playground }: { playground: Playground }) {
             number={index + 1}
             last={index === steps.length - 1}
             startedAt={run?.updates[0]?.at}
+            progress={entry.state === "active" ? run?.progress : undefined}
           >
             {run && entry.state === "done" && <StepResult step={entry.step} run={run} />}
           </PipelineStep>
@@ -275,12 +276,14 @@ function PipelineStep({
   number,
   last,
   startedAt,
+  progress,
   children,
 }: {
   entry: RunStep;
   number: number;
   last: boolean;
   startedAt?: number;
+  progress?: string;
   children: React.ReactNode;
 }) {
   const source = update && SOURCES[update.source];
@@ -307,6 +310,7 @@ function PipelineStep({
           )}
         </div>
         {update && <p className="mt-1.5 leading-6 wrap-anywhere text-muted">{update.detail}</p>}
+        {progress && <p className="mt-1.5 leading-6 wrap-anywhere text-muted">{progress}</p>}
         {children}
       </div>
     </li>
@@ -382,6 +386,9 @@ function announce(run: Run | undefined): string {
   }
   if (run.status === "failed") {
     return `Run failed at: ${STEP_LABELS[run.currentStep]}`;
+  }
+  if (run.progress) {
+    return run.progress;
   }
   const latest = run.updates.at(-1);
   return latest ? `${STEP_LABELS[latest.step]} (${latest.source})` : "Run started";
