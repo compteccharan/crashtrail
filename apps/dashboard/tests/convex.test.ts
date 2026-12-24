@@ -327,6 +327,46 @@ test("a Daytona sandbox run labels reproduce live from the crash output, not the
   expect(run).not.toHaveProperty("progress");
 });
 
+test("a non-zero repro exit with crash markers is still live and reproduced", async () => {
+  const t = setup();
+  await t.mutation(internal.seed.seed, {});
+  vi.stubEnv("DAYTONA_API_KEY", DAYTONA_KEY);
+  stubDaytona((command) => (command.includes("git clone") ? execResponse(0) : execResponse(1, CRASH_OUTPUT)));
+  const { run } = await trigger(t, "vip-coupon");
+  expect(reproducedStep(run).source).toBe("live");
+  expect(reproducedStep(run).detail).toContain("Reproduced in a Daytona sandbox");
+});
+
+test("a completed repro that did not crash stays live", async () => {
+  const t = setup();
+  await t.mutation(internal.seed.seed, {});
+  vi.stubEnv("DAYTONA_API_KEY", DAYTONA_KEY);
+  stubDaytona((command) =>
+    command.includes("git clone")
+      ? execResponse(0)
+      : execResponse(1, "POST http://localhost:4000/checkout/apply-coupon\n200 {}\nExpected a 500. Is the server running the latest build?"),
+  );
+  const { run } = await trigger(t, "vip-coupon");
+  expect(reproducedStep(run).source).toBe("live");
+  expect(reproducedStep(run).detail).toContain("did not crash as expected");
+});
+
+test("a failed install falls back to the seeded error result", async () => {
+  const t = setup();
+  await t.mutation(internal.seed.seed, {});
+  vi.spyOn(console, "warn").mockImplementation(() => {});
+  vi.stubEnv("DAYTONA_API_KEY", DAYTONA_KEY);
+  stubDaytona((command) =>
+    command.includes("git clone") ? execResponse(0) : execResponse(1, "npm error network registry timeout"),
+  );
+  const { run } = await trigger(t, "vip-coupon");
+  expect(run.status).toBe("completed");
+  expect(reproducedStep(run).source).toBe("seeded");
+  expect(reproducedStep(run).detail).toBe(
+    describeSeededRepro("error", SEED_INCIDENTS.find((incident) => incident.scenario === "vip-coupon")!.reproOutput),
+  );
+});
+
 test("guest-invoice also reproduces live when the sandbox output shows the crash", async () => {
   const t = setup();
   await t.mutation(internal.seed.seed, {});

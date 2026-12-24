@@ -3,7 +3,7 @@ import { api, internal } from "./_generated/api";
 import type { Doc } from "./_generated/dataModel";
 import { action, internalAction, internalMutation, query, type ActionCtx } from "./_generated/server";
 import { recallPattern, storePattern, summarizeRootCause } from "./lib/ai";
-import { runDaytonaRepro } from "./lib/daytona";
+import { DaytonaTimeoutError, redactSecret, runDaytonaRepro } from "./lib/daytona";
 import { callDemoTarget, type CrashOutcome } from "./lib/demoTarget";
 import {
   crashedAsExpected,
@@ -344,10 +344,14 @@ async function reproduce(ctx: ActionCtx, runId: string, scenario: Scenario, seed
       timeoutMs: REPRO_TIMEOUT_MS,
       apiUrl: process.env.DAYTONA_API_URL,
       onProgress: async (progress) => {
-        await ctx.runMutation(internal.playground.setProgress, { runId, progress });
+        try {
+          await ctx.runMutation(internal.playground.setProgress, { runId, progress });
+        } catch {
+          // Best effort: a failed progress write must not abort the sandbox run.
+        }
       },
     });
-    const output = cleanReproOutput(live.output, [apiKey]);
+    const output = cleanReproOutput(live.output);
     const crashed = crashedAsExpected(live.output);
     await finish(
       "live",
@@ -355,16 +359,12 @@ async function reproduce(ctx: ActionCtx, runId: string, scenario: Scenario, seed
     );
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    const reason: ReproFallbackReason = /timed out/i.test(message) ? "timeout" : "error";
+    const reason: ReproFallbackReason = error instanceof DaytonaTimeoutError ? "timeout" : "error";
     console.warn(redactSecret(`Playground Daytona reproduce failed: ${message}`, apiKey));
     await finish("seeded", describeSeededRepro(reason, seededOutput));
   } finally {
     await ctx.runMutation(internal.playground.releaseDaytonaSlot, { runId });
   }
-}
-
-function redactSecret(text: string, secret: string): string {
-  return secret ? text.replaceAll(secret, "[redacted]") : text;
 }
 
 /** Uses Gemini and Supermemory when their keys are set, and the seeded diagnosis and pattern otherwise. */

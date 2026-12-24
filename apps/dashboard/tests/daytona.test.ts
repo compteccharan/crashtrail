@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from "vitest";
-import { runDaytonaRepro } from "../convex/lib/daytona";
+import { DaytonaTimeoutError, runDaytonaRepro } from "../convex/lib/daytona";
 import { reproRequest } from "../convex/lib/repro";
 import { CRASH_OUTPUT, execResponse, fakeDaytona, sandboxResponse } from "./fake-daytona";
 
@@ -57,7 +57,9 @@ test("deletes the sandbox when a command times out", async () => {
     exec: ({ command }) =>
       command.includes("git clone") ? execResponse(0) : Response.json({ message: "timeout" }, { status: 408 }),
   });
-  await expect(runDaytonaRepro({ apiKey: API_KEY, ...REQUEST, fetch: daytona.fetch })).rejects.toThrow(/timed out/);
+  await expect(runDaytonaRepro({ apiKey: API_KEY, ...REQUEST, fetch: daytona.fetch })).rejects.toBeInstanceOf(
+    DaytonaTimeoutError,
+  );
   expect(daytona.sandboxDeletes()).toBe(1);
 });
 
@@ -144,8 +146,43 @@ test("a hard timeout aborts the run, deletes the sandbox, and only then returns"
   };
 
   const run = runDaytonaRepro({ apiKey: API_KEY, ...REQUEST, timeoutMs: 80, fetch: hanging });
-  await expect(run).rejects.toThrow(/timed out/);
+  await expect(run).rejects.toBeInstanceOf(DaytonaTimeoutError);
   returned = true;
   expect(deleted).toBe(true);
   expect(daytona.sandboxDeletes()).toBe(1);
+});
+
+test("a failed progress update still deletes the sandbox", async () => {
+  const daytona = fakeDaytona({
+    exec: ({ command }) => (command.includes("git clone") ? execResponse(0) : execResponse(0, CRASH_OUTPUT)),
+  });
+  const result = await runDaytonaRepro({
+    apiKey: API_KEY,
+    ...REQUEST,
+    fetch: daytona.fetch,
+    onProgress: async () => {
+      throw new Error("progress write failed");
+    },
+  });
+  expect(result.output).toContain("Crashed as expected");
+  expect(daytona.sandboxDeletes()).toBe(1);
+});
+
+test("a crash command with no exit code is incomplete", async () => {
+  const daytona = fakeDaytona({
+    exec: ({ command }) =>
+      command.includes("git clone") ? execResponse(0) : Response.json({ exitCode: -1, result: CRASH_OUTPUT }),
+  });
+  await expect(runDaytonaRepro({ apiKey: API_KEY, ...REQUEST, fetch: daytona.fetch })).rejects.toThrow(/did not finish/);
+  expect(daytona.sandboxDeletes()).toBe(1);
+});
+
+test("a clone error that mentions timed out is not a DaytonaTimeoutError", async () => {
+  const daytona = fakeDaytona({ exec: () => execResponse(128, "fatal: Connection timed out") });
+  const error: unknown = await runDaytonaRepro({ apiKey: API_KEY, ...REQUEST, fetch: daytona.fetch }).catch(
+    (caught: unknown) => caught,
+  );
+  expect(error).toBeInstanceOf(Error);
+  expect(error).not.toBeInstanceOf(DaytonaTimeoutError);
+  expect((error as Error).message).toContain("Connection timed out");
 });

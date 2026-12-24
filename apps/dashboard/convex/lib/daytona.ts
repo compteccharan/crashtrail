@@ -3,6 +3,7 @@ import {
   DAYTONA_CLEANUP_TIMEOUT_MS,
   DAYTONA_SNAPSHOT,
   REPRO_TIMEOUT_MS,
+  reproScriptRan,
 } from "./repro";
 
 // Plain fetch against Daytona's REST API, same approach as packages/plugin-core/src/sandbox/daytona.ts.
@@ -24,6 +25,13 @@ export type DaytonaReproResult = {
   output: string;
   durationMs: number;
 };
+
+export class DaytonaTimeoutError extends Error {
+  constructor(timeoutMs: number) {
+    super(timeoutMessage(timeoutMs));
+    this.name = "DaytonaTimeoutError";
+  }
+}
 
 type Sandbox = {
   id: string;
@@ -67,12 +75,12 @@ export async function runDaytonaRepro(options: DaytonaReproOptions): Promise<Day
   try {
     // `run` aborts in-flight work at the deadline, then waits until the sandbox is deleted.
     const output = await runner.run(options, timeoutMs, startedAt);
-    return { output: redact(output, apiKey), durationMs: Date.now() - startedAt };
+    return { output: redactSecret(output, apiKey), durationMs: Date.now() - startedAt };
   } catch (error) {
-    if (abort.signal.aborted) {
-      throw new Error(timeoutMessage(timeoutMs));
+    if (abort.signal.aborted || error instanceof DaytonaTimeoutError) {
+      throw new DaytonaTimeoutError(timeoutMs);
     }
-    throw new Error(redact(errorMessage(error), apiKey));
+    throw new Error(redactSecret(errorMessage(error), apiKey));
   } finally {
     clearTimeout(timer);
   }
@@ -100,34 +108,43 @@ class DaytonaClient {
   }
 
   async run(options: DaytonaReproOptions, timeoutMs: number, startedAt: number): Promise<string> {
-    await options.onProgress?.("Starting a Daytona sandbox…");
+    await reportProgress(options, "Starting a Daytona sandbox…");
     const created = await this.create(timeoutMs);
     try {
       this.throwIfAborted();
       const sandbox = await this.waitUntilStarted(created);
       const toolbox = await this.toolboxUrl(sandbox);
 
-      await options.onProgress?.(`Checking out ${options.commitSha.slice(0, 7)}…`);
+      await reportProgress(options, `Checking out ${options.commitSha.slice(0, 7)}…`);
       const clone = await this.exec(toolbox, {
         command: cloneCommand(options.cloneUrl, options.commitSha),
         cwd: "/tmp",
         timeoutMs: remaining(timeoutMs, startedAt),
       });
+      if (clone.timedOut) {
+        throw new DaytonaTimeoutError(timeoutMs);
+      }
       assertSucceeded(clone, "clone or checkout", timeoutMs);
 
-      await options.onProgress?.("Installing, building, and running the crash…");
+      await reportProgress(options, "Installing, building, and running the crash…");
       const result = await this.exec(toolbox, {
         command: options.command,
         cwd: SANDBOX_REPO_DIR,
         timeoutMs: remaining(timeoutMs, startedAt),
       });
       if (result.timedOut) {
-        throw new Error(timeoutMessage(timeoutMs));
+        throw new DaytonaTimeoutError(timeoutMs);
+      }
+      if (result.exitCode === null) {
+        throw new Error("Daytona crash command did not finish");
+      }
+      if (!reproScriptRan(result.output)) {
+        throw new Error(`Daytona crash setup failed: ${result.output || `exit ${result.exitCode}`}`);
       }
       return result.output;
     } finally {
-      await options.onProgress?.("Deleting the Daytona sandbox…");
       await this.destroy(created.id);
+      await reportProgress(options, "Deleting the Daytona sandbox…");
     }
   }
 
@@ -228,7 +245,7 @@ class DaytonaClient {
         await sleep(POLL_INTERVAL_MS);
       }
     }
-    console.warn(redact(`Could not delete Daytona sandbox ${id} (${failure}); it expires on its own`, this.apiKey));
+    console.warn(redactSecret(`Could not delete Daytona sandbox ${id} (${failure}); it expires on its own`, this.apiKey));
   }
 
   private async api<T>(method: string, path: string, body?: unknown): Promise<T> {
@@ -331,15 +348,24 @@ function timeoutMessage(timeoutMs: number): string {
   return `command timed out after ${timeoutMs}ms`;
 }
 
+async function reportProgress(options: DaytonaReproOptions, message: string): Promise<void> {
+  try {
+    await options.onProgress?.(message);
+  } catch {
+    // Progress is best effort. A failed mutation must not skip sandbox cleanup.
+  }
+}
+
+/** Replaces `secret` in `text`. Shared by the Daytona client and the playground fallback path. */
+export function redactSecret(text: string, secret: string | undefined): string {
+  return secret ? text.replaceAll(secret, "[redacted]") : text;
+}
+
 function errorMessage(error: unknown): string {
   if (!(error instanceof Error)) {
     return String(error);
   }
   return error.cause instanceof Error && error.cause.message ? `${error.message}: ${error.cause.message}` : error.message;
-}
-
-function redact(text: string, secret: string): string {
-  return secret ? text.replaceAll(secret, "[redacted]") : text;
 }
 
 function sleep(ms: number, signal?: AbortSignal): Promise<void> {

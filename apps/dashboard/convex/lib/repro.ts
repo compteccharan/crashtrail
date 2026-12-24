@@ -61,14 +61,30 @@ export function reproRequest(scenario: Scenario): ReproRequest {
  * `scripts/repro.mjs` exits 0 when the crash happens, so the caller must read the output, not the exit code.
  */
 function crashCommand(script: ReproScenario["script"]): string {
+  // Newlines plus set -e, so a failed install, build, or server start cannot fall through to the repro script.
+  // The health wait and the repro script run with set +e: curl is expected to fail until the server is up,
+  // and the repro script exits 1 when the crash did not happen.
   return [
+    "set -e",
     "cd apps/demo-target",
     "npm ci --include=dev",
     "npm run build",
     "(node dist/index.js >/tmp/crashtrail-demo.log 2>&1 & echo $! >/tmp/crashtrail-demo.pid)",
+    "set +e",
     'n=0; while [ "$n" -lt 25 ]; do curl -sf http://127.0.0.1:4000/health >/dev/null && break; n=$((n+1)); sleep 0.2; done',
-    `node scripts/${script}; code=$?; if [ -f /tmp/crashtrail-demo.pid ]; then kill "$(cat /tmp/crashtrail-demo.pid)" >/dev/null 2>&1 || true; fi; exit $code`,
-  ].join(" && ");
+    `node scripts/${script}`,
+    "code=$?",
+    'if [ -f /tmp/crashtrail-demo.pid ]; then kill "$(cat /tmp/crashtrail-demo.pid)" >/dev/null 2>&1 || true; fi',
+    "exit $code",
+  ].join("\n");
+}
+
+/** True when the crash script itself ran, whether or not the process crashed. */
+export function reproScriptRan(output: string): boolean {
+  if (output.includes("Request failed")) {
+    return false;
+  }
+  return /(?:^|\n)POST /.test(output) || output.includes("Expected a 500") || output.includes("Crashed as expected");
 }
 
 /** True when the crash script's real output shows the expected 500. The exit code is ignored. */

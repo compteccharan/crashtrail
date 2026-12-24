@@ -7,7 +7,17 @@ import {
   REPRO_CLONE_URL,
   REPRO_SCENARIOS,
   reproRequest,
+  reproScriptRan,
 } from "../convex/lib/repro";
+
+test("a failed install does not continue on to the health wait or the repro script", async () => {
+  const { spawnSync } = await import("node:child_process");
+  const command = reproRequest("vip-coupon").command.replace("npm ci --include=dev", "false").replace("npm run build", "echo built");
+  const result = spawnSync("/bin/sh", ["-c", command], { encoding: "utf8" });
+  expect(result.status).not.toBe(0);
+  expect(result.stdout + result.stderr).not.toContain("built");
+  expect(result.stdout + result.stderr).not.toContain("POST ");
+});
 
 test("each scenario's command, repo, and commit come only from the fixed config", () => {
   expect(reproRequest("vip-coupon")).toEqual({
@@ -32,6 +42,13 @@ test("reproduced is decided from the 500 output, even when the script exits 0", 
   expect(crashedAsExpected(output)).toBe(true);
   expect(crashedAsExpected("Expected a 500. Is the server running the latest build?")).toBe(false);
   expect(crashedAsExpected("exit 0")).toBe(false);
+});
+
+test("the repro script counts as having run only when it reached the server", () => {
+  expect(reproScriptRan('POST http://localhost:4000/checkout\n500 {}\nCrashed as expected.')).toBe(true);
+  expect(reproScriptRan("Expected a 500. Is the server running the latest build?")).toBe(true);
+  expect(reproScriptRan("Request failed: ECONNREFUSED. Start the server with npm start.")).toBe(false);
+  expect(reproScriptRan("npm error network registry timeout")).toBe(false);
 });
 
 test("cleaned output keeps the crash lines and drops secrets", () => {
