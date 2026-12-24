@@ -13,6 +13,7 @@ beforeEach(() => {
   vi.stubEnv("SUPERMEMORY_API_KEY", "");
   vi.stubEnv("GEMINI_API_KEY", "");
   vi.stubEnv("SENTRY_AUTH_TOKEN", "");
+  vi.stubEnv("DAYTONA_API_KEY", "");
   vi.useFakeTimers();
 });
 afterEach(() => {
@@ -48,10 +49,14 @@ test.each(["vip-coupon", "guest-invoice"] as const)(
       diagnosis: run.diagnosis,
       pattern: run.pattern,
       sources: updates.map(({ step, source }) => [step, source]),
-      // The first step says why the run is simulated, which differs on purpose.
-      details: updates.slice(1).map(({ detail }) => detail),
+      // The first step and the reproduce step explain why this path is not a live sandbox.
+      details: updates.filter(({ step }) => step !== "triggered" && step !== "reproduced").map(({ detail }) => detail),
     });
     expect(comparable(local)).toEqual(comparable(remote));
+    expect(local.updates.find(({ step }) => step === "reproduced")?.detail).toContain(
+      "simulated in this browser",
+    );
+    expect(local.updates.find(({ step }) => step === "reproduced")?.detail).not.toContain("on the server");
   },
 );
 

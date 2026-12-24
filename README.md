@@ -23,7 +23,7 @@ There is no root `package.json`. Each folder has its own dependencies and lockfi
 
 `packages/plugin-core` only needs Entire, Sentry and a local git checkout. It has no runtime npm dependencies, imports nothing from `apps/`, and never talks to the dashboard. Delete `apps/` and it still works.
 
-It goes the other way too: the dashboard doesn't import the plugin. It shows recorded incidents and labels each result as live, seeded or simulated.
+It goes the other way too: the dashboard doesn't import the plugin. It shows recorded incidents and labels each result as live, seeded or simulated. With `DAYTONA_API_KEY` on the Convex deployment, the playground's reproduce step checks out that scenario's culprit commit in a Daytona sandbox and labels the result live only when that run really happened. Without the key, or if the sandbox is limited, errors, or times out, the step stays seeded and says why.
 
 ## Quickstart
 

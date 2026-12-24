@@ -98,6 +98,28 @@ test("a playground run streams from its Convex row", async () => {
   expect(screen.getByText("The demo target crashed with HTTP 500.")).toBeInTheDocument();
 });
 
+test("the reproduce step shows sandbox progress while it is running", async () => {
+  window.location.hash = "#/playground";
+  convex.trigger.mockResolvedValue({ runId: RUN.runId });
+  convex.results = {
+    run: {
+      ...RUN,
+      currentStep: "reproduced",
+      progress: "Installing, building, and running the crash…",
+      updates: [
+        { step: "triggered", at: 1, source: "live", detail: "Crashed." },
+        { step: "sentry_caught", at: 2, source: "simulated", detail: "Simulated." },
+        { step: "blamed", at: 3, source: "seeded", detail: "Blamed." },
+        { step: "checkpoint_found", at: 4, source: "seeded", detail: "Checkpoint." },
+      ],
+    },
+  };
+  render(app());
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Trigger Live Crash" })));
+  expect(screen.getAllByText("Installing, building, and running the crash…").length).toBeGreaterThan(0);
+  expect(screen.getByText("Reproduced")).toBeInTheDocument();
+});
+
 test("a run found in Sentry links to its issue and shows the event id", async () => {
   window.location.hash = "#/playground";
   convex.trigger.mockResolvedValue({ runId: RUN.runId });
